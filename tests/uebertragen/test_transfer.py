@@ -10,10 +10,12 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from conftest import needs_window
 from make_fixtures import _exiftool_write
 
 from remmeta.core import filelock, filetimes, tools
@@ -21,7 +23,7 @@ from remmeta.core.exiftool import ExifTool, shared
 from remmeta.transfer import apply_plan, build_args, build_plan, select
 
 NS = filetimes.NS
-T_CREATED = 1_600_000_000 * NS  # 13.09.2020
+T_CREATED = 1_600_000_000 * NS if filetimes.can_set_created() else None  # 13.09.2020; Linux kann es nicht setzen
 T_MODIFIED = 1_600_003_600 * NS
 T_ACCESSED = 1_600_007_200 * NS
 APPLE_DATE = "2024:05:06 07:08:09+02:00"  # = 05:08:09 UTC
@@ -92,10 +94,12 @@ def base(tmp_path_factory) -> dict[str, Path]:
     filetimes.set_times(mov, created=T_CREATED, modified=T_MODIFIED, accessed=T_ACCESSED)
     out["mov"] = mov
 
-    # „HandBrake“: neu kodiert (H.265, kvazaar ohne AVX2 – stürzt sonst in diesem ffmpeg-Build ab), ohne Metadaten
+    # „HandBrake“: neu kodiert (H.265), ohne Metadaten. macOS: Encoder des Systems; sonst kvazaar ohne AVX2, das in
+    # diesem ffmpeg-Bau sonst abstürzt.
     hb = d / "IMG_0001_klein.mp4"
-    _ffmpeg("-i", str(mov), "-map_metadata", "-1", "-c:v", "libkvazaar", "-kvazaar-params", "cpuid=0",
-            "-c:a", "aac", str(hb))
+    h265 = (["hevc_videotoolbox", "-allow_sw", "1", "-tag:v", "hvc1"] if sys.platform == "darwin"
+            else ["libkvazaar", "-kvazaar-params", "cpuid=0"])
+    _ffmpeg("-i", str(mov), "-map_metadata", "-1", "-c:v", *h265, "-c:a", "aac", str(hb))
     out["hb"] = hb
 
     # Kamera-MP4 ohne Keys: nur QuickTime-UTC + ©day
@@ -184,7 +188,8 @@ def test_mov_to_handbrake_mp4_datum(pair):
 
     # Dateidaten wie die Quelle
     tol = filetimes.tolerance_ns(dst, "modified")
-    assert abs(t.created - T_CREATED) <= tol and abs(t.modified - T_MODIFIED) <= tol
+    assert T_CREATED is None or abs(t.created - T_CREATED) <= tol
+    assert abs(t.modified - T_MODIFIED) <= tol
     # Zugriff: genau der Wert, den remmeta vor dem ersten Lesen an der Quelle vorgefunden hat (der Test selbst hat die
     # Quelle für die Prüfsumme schon gelesen, das ändert unter NTFS deren Zugriffszeit)
     want_access = plan.row("datei_zugriff").fs_value
@@ -303,9 +308,10 @@ def test_jpeg_to_edited_jpeg_alles(pair, tmp_path):
 
 def test_avif_to_jpeg(tmp_path, base):
     """HEIF-Familie (AVIF; HEIC lässt sich ohne pillow-heif nicht erzeugen) → JPEG."""
+    from PIL import Image
+
     avif = tmp_path / "bild.avif"
-    _ffmpeg("-f", "lavfi", "-i", "testsrc=size=64x48:duration=1", "-frames:v", "1", "-c:v", "libaom-av1",
-            "-still-picture", "1", str(avif))
+    Image.new("RGB", (64, 48), (180, 40, 40)).save(avif)
     _exiftool_write(avif, "-DateTimeOriginal=2024:05:06 07:08:09", "-OffsetTimeOriginal=+02:00",
                     "-Make=RMCANARY_Make", "-GPSLatitude=47.1234", "-GPSLatitudeRef=N", "-GPSLongitude=19.5678",
                     "-GPSLongitudeRef=E")
@@ -360,7 +366,8 @@ def test_unwritable_target_gets_only_file_times(pair, tmp_path, kind):
     t = filetimes.read(dst)  # vor jedem weiteren Lesen des Ziels
     row = plan.row("aufnahmedatum")
     assert not row.writable and "nur Dateidaten" in row.reason
-    assert {k for k, v in _status(plan).items()} == {"datei_erstellt", "datei_geaendert", "datei_zugriff"}
+    assert set(_status(plan)) - {"datei_erstellt"} == {"datei_geaendert", "datei_zugriff"}
+    assert ("datei_erstellt" in _status(plan)) == filetimes.can_set_created()
     assert res.exit_code == 0 and not res.written and res.times_set
     assert _sha(dst) == sha
     assert abs(t.modified - T_MODIFIED) <= filetimes.tolerance_ns(dst, "modified")
@@ -424,6 +431,21 @@ def test_target_open_in_other_program(pair):
     assert _sha(dst) == sha
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows sperrt selbst")
+def test_target_written_by_other_program(pair):
+    """macOS/Linux: gesperrt, solange ein anderes Programm schreibt; danach sofort wieder frei."""
+    dst = pair("mov", "hb")[1]
+    code = "import sys; f = open(sys.argv[1], sys.argv[2]); print('offen', flush=True); sys.stdin.read()"
+    for mode, expected in (("ab", filelock.MSG_OPEN), ("rb", None)):
+        with subprocess.Popen([sys.executable, "-c", code, str(dst), mode], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as proc:
+            assert proc.stdout.readline().strip() == b"offen"
+            assert filelock.check(dst) == expected
+            proc.communicate()
+    os.utime(dst)
+    assert filelock.check(dst) is None
+
+
 def test_same_file_is_refused(pair):
     src, _ = pair("mov", "hb")
     other = Path(str(src).upper()) if sys.platform == "win32" else src
@@ -464,14 +486,14 @@ def test_file_times_suggestion_and_mode_aufnahme(pair):
     plan = build_plan(src, dst)
     assert not plan.row("datei_erstellt").fs_suggest  # Erstellt (2020) liegt vor der Aufnahme: kein Vorschlag
     copied = 1_718_000_000 * NS  # 10.06.2024: „vom Handy kopiert“, 35 Tage nach der Aufnahme
-    filetimes.set_times(src, created=copied, modified=copied)
+    filetimes.set_times(src, created=copied if T_CREATED else None, modified=copied)
     plan = build_plan(src, dst)
-    assert "Vorschlag" in plan.row("datei_erstellt").fs_suggest
+    assert T_CREATED is None or "Vorschlag" in plan.row("datei_erstellt").fs_suggest
     assert "Vorschlag" in plan.row("datei_geaendert").fs_suggest and not plan.row("datei_zugriff").fs_suggest
     plan, res = _transfer(src, dst, "datum", fs_mode="aufnahme")
     want = 1714972089 * NS  # 06.05.2024 05:08:09 UTC
     t = filetimes.read(dst)
-    assert abs(t.created - want) <= filetimes.tolerance_ns(dst, "created")
+    assert T_CREATED is None or abs(t.created - want) <= filetimes.tolerance_ns(dst, "created")
     assert abs(t.modified - want) <= filetimes.tolerance_ns(dst, "modified")
 
 
@@ -483,7 +505,8 @@ def test_cli_probe_json(pair, capsys):
     assert main(["transfer", str(src), str(dst), "--preset", "datum-ort", "--probe", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     sel = {f["key"] for f in data["felder"] if f["selected"]}
-    assert {"aufnahmedatum", "ort", "datei_erstellt"} <= sel and "geraet" not in sel
+    assert {"aufnahmedatum", "ort", "datei_geaendert"} <= sel and "geraet" not in sel
+    assert ("datei_erstellt" in sel) == filetimes.can_set_created()
     assert _sha(dst) == sha
 
 
@@ -499,8 +522,7 @@ def test_filetimes_roundtrip(tmp_path):
 
 
 
-@pytest.mark.skipif(sys.platform not in ("win32", "darwin") or os.environ.get("REMMETA_NO_GUI") == "1",
-                    reason="Selbsttest im App-Fenster: nur Windows/macOS mit Bildschirm, aus mit REMMETA_NO_GUI=1")
+@needs_window
 def test_window_selftest_transfer(pair):
     """Echtes Fenster: Paar laden, „Datum + Ort“ wählen, übertragen, Ergebnis prüfen."""
     import subprocess

@@ -6,6 +6,7 @@ ausgedachte Daten. Randfälle stehen in TESTLISTE.md Abschnitt 3.
 
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 
 import fixtures_m3a2 as B
@@ -35,7 +36,9 @@ def test_mkv_target(tmp_path: Path, exiftool) -> None:
     title = plan.source.disp["ItemList:Title"]
     assert meta["Matroska:Title"] == title and meta["Info:Title"] == title
     assert meta["Matroska:Artist"] == plan.source.disp["ItemList:Artist"]
-    assert meta["Matroska:DateTimeOriginal"] == "1999:01:24 06:20:00"
+    # Die Quelle nennt nur UTC (05:20); eingetragen wird die Ortszeit dieses Rechners
+    local = dt.datetime(1999, 1, 24, 5, 20, tzinfo=dt.UTC).astimezone()
+    assert meta["Matroska:DateTimeOriginal"] == f"{local:%Y:%m:%d %H:%M:%S}"
     assert meta["Info:DateTimeOriginal"].endswith("Z")  # DateUTC
     assert meta["Matroska:Encoder"] == "RMCANARY Lavf"  # nicht gewählt → bleibt
     data = tgt.read_bytes()

@@ -10,8 +10,10 @@ import copy
 import datetime as dt
 import json
 import os
+import re
 import threading
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,8 @@ from ..transfer import Batch
 MAX_FILES = 2000  # pro Hineinziehen/Ordner
 HEX_MAX = 64 * 1024
 PREVIEW_CLEAN = 240  # Vorher/Nachher-Bilder beim Bereinigen (Kantenlänge in Pixeln)
+# pywebview lässt vor der Klammer nur Buchstaben, Ziffern und Leerzeichen zu (kein Bindestrich)
+SAVE_TYPES = {"html": "HTML (*.html)", "json": "JSON (*.json)", "txt": "Text (*.txt)"}
 PREVIEW_LARGE = 2400  # Großansicht mit Zoom (Kantenlänge in Pixeln)
 
 
@@ -215,22 +219,24 @@ class Api:
     # --- Export ---------------------------------------------------------------------------------------------
 
     def export(self, rid: str, kind: str) -> dict[str, Any]:
-        """Bericht als JSON oder HTML speichern (Speichern-Dialog). Nur auf ausdrücklichen Klick."""
-        import webview
-
+        """Bericht als HTML, JSON oder Text speichern (Speichern-Dialog). Nur auf ausdrücklichen Klick."""
         report = self._reports.get(str(rid))
         if report is None:
             return {"error": tr("Bericht nicht mehr verfügbar")}
-        ext = "html" if kind == "html" else "json"
-        name = f"{Path(report.name).stem or tr('bericht')}.remmeta.{ext}"
-        types = (tr("HTML-Bericht") + " (*.html)",) if ext == "html" else ("JSON (*.json)",)
-        res = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=name, file_types=types) \
-            if self._window else None
+        return self._save(Path(report.name).stem or tr("bericht"), kind, lambda ext: render_export(report, ext))
+
+    def _save(self, name: str, kind: str, render: Callable[[str], str]) -> dict[str, Any]:
+        """Speichern-Dialog für alle Berichte; ``render`` liefert den Inhalt erst, wenn ein Ziel gewählt ist."""
+        import webview
+
+        ext = kind if kind in SAVE_TYPES else "html"
+        res = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=f"{name}.remmeta.{ext}",
+                                              file_types=(SAVE_TYPES[ext],)) if self._window else None
         if not res:
             return {"cancelled": True}
         target = res if isinstance(res, str) else res[0]
         try:
-            write_export(report, target, ext)
+            Path(target).write_text(render(ext), encoding="utf-8")
         except OSError as e:
             return {"error": f"{tr('Speichern fehlgeschlagen:')} {e}"}
         return {"path": target}
@@ -485,25 +491,20 @@ class Api:
 
     def clean_export(self, kind: str) -> dict[str, Any]:
         """Bericht aller bereinigten Dateien speichern (Speichern-Dialog). Enthält die entfernten Werte."""
-        import webview
-
         from ..core.report import to_json, to_text
+        from .reports import clean_html
 
         if not self._creports:
             return {"error": tr("Noch nichts bereinigt")}
-        ext = "json" if kind == "json" else "txt"
-        types = ("JSON (*.json)",) if ext == "json" else ("Text (*.txt)",)
-        res = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=f"{tr('bereinigt')}.remmeta.{ext}",
-                                              file_types=types) if self._window else None
-        if not res:
-            return {"cancelled": True}
-        target = res if isinstance(res, str) else res[0]
-        try:
-            Path(target).write_text(to_json(self._creports) if ext == "json" else to_text(self._creports),
-                                    encoding="utf-8")
-        except OSError as e:
-            return {"error": f"{tr('Speichern fehlgeschlagen:')} {e}"}
-        return {"path": target}
+        make = {"html": clean_html, "json": to_json, "txt": to_text}
+        return self._save(tr("bereinigt"), kind, lambda ext: make[ext](self._creports))
+
+    def transfer_export(self, kind: str, table: dict[str, Any]) -> dict[str, Any]:
+        """Ergebnistabelle von „Übertragen“ speichern (Speichern-Dialog); Aufbau von ``table``: ``ui/reports.py``."""
+        from .reports import table_html, table_json, table_text
+
+        make = {"html": table_html, "json": table_json, "txt": table_text}
+        return self._save(re.sub(r'[\\/:*?"<>|]', "_", str(table["name"])), kind, lambda ext: make[ext](table))
 
     # --- Sonstiges ------------------------------------------------------------------------------------------
 
@@ -546,11 +547,18 @@ def export_json(report: Report) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2, default=str)
 
 
-def write_export(report: Report, target: str | os.PathLike[str], kind: str) -> None:
+def render_export(report: Report, kind: str) -> str:
+    """Bericht einer Datei als ``html``, ``json`` oder ``txt`` (alles vollständig, ohne Kürzungen)."""
     if kind == "html":
         from ..inspect.export_html import render_html
 
-        text = render_html(report)
-    else:
-        text = export_json(report)
-    Path(target).write_text(text, encoding="utf-8")
+        return render_html(report)
+    if kind == "txt":
+        from ..inspect.render import render_text
+
+        return render_text(report, full=True, children_full=True) + "\n"
+    return export_json(report)
+
+
+def write_export(report: Report, target: str | os.PathLike[str], kind: str) -> None:
+    Path(target).write_text(render_export(report, kind), encoding="utf-8")

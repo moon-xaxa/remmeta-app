@@ -78,7 +78,9 @@ def _vendor_dirs() -> list[tuple[str, Path]]:
 def _argv_for(name: str, exe: Path) -> tuple[str, ...]:
     # ExifTool ist auf macOS ein Perl-Skript; immer mit dem System-Perl starten.
     if name == "exiftool" and sys.platform != "win32" and Path("/usr/bin/perl").is_file():
-        return ("/usr/bin/perl", str(exe))
+        # Linux: Archive::Zip (für Office-Dateien) fehlt dem Perl des Systems meist und liegt deshalb bei
+        extra = exe.parents[1] / "perl-archive-zip" / "lib"
+        return ("/usr/bin/perl", *(("-I", str(extra)) if extra.is_dir() else ()), str(exe))
     # Windows: exiftool.exe ist nur ein Startprogramm für das mitgelieferte Perl (exiftool_files/). Smart App Control
     # blockiert es seit 16.12.2026, das Perl selbst nicht → Perl direkt mit exiftool.pl starten (dasselbe ExifTool).
     if name == "exiftool" and sys.platform == "win32":

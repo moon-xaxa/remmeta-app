@@ -155,7 +155,7 @@ def mkv_attachment(path: Path) -> Path:
     note = path.with_name("notiz.txt")
     note.write_text("Kontakt: RMCANARY_ANHANG max.mustermann@example.com\n", encoding="utf-8")
     _ffmpeg("-f", "lavfi", "-i", "testsrc=d=0.3:s=64x48", "-c:v", "mpeg4", "-attach", str(note),
-            "-metadata:s:t", "mimetype=text/plain", str(path))
+            "-metadata:s:t", "mimetype=text/plain", "-metadata:s:t", f"filename={note}", str(path))  # wie unter Windows
     note.unlink()
     return path
 
@@ -200,11 +200,10 @@ GEOB_TEXT = b"Geheim: RMCANARY_GEOB max.mustermann@example.com\n"
 
 
 def mp3_id3(path: Path, *, v1: bool = True, junk: bytes = b"") -> Path:
-    raw = path.with_name("_raw.mp3")
-    _ffmpeg("-f", "lavfi", "-i", "sine=d=0.5", "-c:a", "libmp3lame", "-q:a", "5", "-id3v2_version", "0",
-            "-write_id3v1", "0", str(raw))
-    audio = raw.read_bytes()
-    raw.unlink()
+    # Stille (128 kbit/s, 44,1 kHz, mono), von Hand gebaut: Das ffmpeg für macOS hat keinen MP3-Encoder.
+    head, count = b"\xff\xfb\x90\xc4", 20
+    info = b"Info" + struct.pack(">III", 3, count, 417 * (count + 1)) + b"LAME3.100"
+    audio = (head + bytes(17) + info).ljust(417, b"\0") + head.ljust(417, b"\0") * count
     frames = [
         _frame("TIT2", b"\x00RMCANARY Titel"),
         _frame("COMM", b"\x00deu\x00RMCANARY_KOMMENTAR"),

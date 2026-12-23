@@ -232,15 +232,21 @@
     if (T.plan && !T.plan.error) await doTransfer();
   }
 
-  // Die alten Werte des Ziels stehen nur in der Tabelle: zum Aufbewahren als Text kopieren
+  // Die alten Werte des Ziels stehen nur in der Tabelle: zum Aufbewahren als Text kopieren oder speichern
+  const resultRows = () => selectedRows().map((r) => [r.label, r.target_before || "–",
+    r.status === "ok" ? (r.target_text || r.source_text || t("übernommen")) : (r.result || r.status || "")]);
   function copyBefore() {
-    const lines = [t("remmeta – Übertragen in {name} ({zeit})", { name: T.target ? T.target.name : "?", zeit: new Date().toLocaleString(locale()) }),
-      [t("Feld"), t("Ziel vorher"), t("Ergebnis")].join("\t")];
-    for (const r of selectedRows()) {
-      const after = r.status === "ok" ? (r.target_text || r.source_text || t("übernommen")) : (r.result || r.status || "");
-      lines.push(`${r.label}\t${r.target_before || "–"}\t${after}`);
-    }
-    copyText(lines.join("\n"));
+    copyText([t("remmeta – Übertragen in {name} ({zeit})", { name: T.target ? T.target.name : "?", zeit: new Date().toLocaleString(locale()) }),
+      [t("Feld"), t("Ziel vorher"), t("Ergebnis")].join("\t"), ...resultRows().map((r) => r.join("\t"))].join("\n"));
+  }
+  // Aufbau: ui/reports.py
+  function resultTable() {
+    const r = T.result, list = (key, name, xs) => (xs || []).map((x) => [key, name, x]);
+    return { name: t("übertragen"), title: t("Übertragen"),
+      info: [["quelle", t("Quelle"), T.source ? T.source.path : "?"], ["ziel", t("Ziel"), T.target ? T.target.path : "?"],
+        ["ergebnis", t("Ergebnis"), r.message], ...list("fehler", t("Fehler"), r.errors),
+        ...list("warnungen", "ExifTool", r.warnings), ...list("hinweise", t("Hinweis"), r.notes)],
+      columns: [["feld", t("Feld")], ["vorher", t("Ziel vorher")], ["ergebnis", t("Ergebnis")]], rows: resultRows() };
   }
 
   // Python-Ausnahmen („TypeError: …“) verständlich machen; eigene Meldungen bleiben, wie sie sind
@@ -487,11 +493,12 @@
       ...(r.warnings || []).map((w) => h("p", { class: "tr-result-note", text: "ExifTool: " + w })),
       ...(r.notes || []).map((n) => h("p", { class: "tr-result-note", text: n })),
       h("p", { class: "tr-result-note", text: t("Die Spalte „Ziel vorher“ ist die einzige Aufzeichnung der überschriebenen " +
-        "Werte. „Nächstes Paar“ verwirft sie; zum Aufbewahren vorher kopieren.") }),
+        "Werte. „Nächstes Paar“ verwirft sie; zum Aufbewahren vorher kopieren oder speichern.") }),
       h("p", { class: "tr-result-actions" },
         h("button", { class: "btn btn-strong", onclick: () => resetPair(), text: t("Nächstes Paar") }),
         h("button", { class: "btn", onclick: copyBefore, text: t("Vorher-Werte kopieren") }),
-        h("button", { class: "btn", onclick: openInViewer, text: t("Ziel in „Anzeigen“ öffnen") })));
+        h("button", { class: "btn", onclick: openInViewer, text: t("Ziel in „Anzeigen“ öffnen") }),
+        R.saveAs(async (kind) => (await api()).transfer_export(kind, resultTable()))));
   }
 
   function applyErrorBox() {

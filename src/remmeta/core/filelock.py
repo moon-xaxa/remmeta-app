@@ -2,7 +2,8 @@
 
 Windows: Ist die Datei in einem anderen Programm geöffnet (z. B. noch in HandBrake), scheitert ExifTool mit
 der irreführenden Meldung „File not found“. Deshalb vorher selbst exklusiv öffnen.
-macOS/Linux sperren nicht; dort gilt eine Datei, die sich in den letzten Sekunden geändert hat, als
+macOS/Linux sperren nicht; dort fragt remmeta das System, ob ein anderes Programm die Datei zum Schreiben geöffnet
+hat. Gibt das System keine Auskunft, gilt eine Datei, die sich in den letzten Sekunden geändert hat, als
 „wird noch geschrieben“.
 """
 
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -46,10 +48,45 @@ def check(path: str | os.PathLike[str], *, recent_seconds: float = RECENT_SECOND
             return MSG_DENIED
         if not os.access(p.parent, os.W_OK):  # ExifTool legt die Temp-Datei im selben Ordner an
             return "Keine Berechtigung, im Ordner der Datei zu schreiben."
-    # Windows sperrt offene Dateien (oben geprüft); anderswo verrät nur die Änderungszeit, dass noch geschrieben wird
-    if sys.platform != "win32" and time.time() - st.st_mtime < recent_seconds:
-        return MSG_BUSY
+        writing = _open_for_writing(p)
+        if writing:
+            return MSG_OPEN
+        if writing is None and time.time() - st.st_mtime < recent_seconds:
+            return MSG_BUSY
     return None
+
+
+def _open_for_writing(path: Path) -> bool | None:
+    """Hat ein anderes Programm die Datei zum Schreiben offen? ``None``: Das System gibt keine Auskunft."""
+    if sys.platform == "darwin":
+        try:
+            proc = subprocess.run(["/usr/sbin/lsof", "-nP", "-w", "-Fpa", "--", os.fspath(path.absolute())],
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if proc.stderr:
+            return None
+        pid = ""
+        for line in proc.stdout.decode("utf-8", "replace").splitlines():  # p<Prozess>, a<r|w|u> je offener Datei
+            if line.startswith("p"):
+                pid = line[1:]
+            elif line in ("aw", "au") and pid != str(os.getpid()):
+                return True
+        return False
+    try:
+        target, own = os.path.realpath(path), str(os.getpid())
+        for pid in (n for n in os.listdir("/proc") if n.isdigit() and n != own):
+            try:
+                for fd in os.listdir(f"/proc/{pid}/fd"):
+                    if os.readlink(f"/proc/{pid}/fd/{fd}") == target:
+                        info = Path(f"/proc/{pid}/fdinfo/{fd}").read_text("ascii")
+                        if int(info.split("flags:")[1].split()[0], 8) & (os.O_WRONLY | os.O_RDWR):
+                            return True
+            except (OSError, IndexError, ValueError):  # fremder oder gerade beendeter Prozess
+                continue
+        return False
+    except OSError:
+        return None
 
 
 def is_locked_error(path: str | os.PathLike[str], message: str) -> bool:

@@ -4,7 +4,7 @@
 dein Standort und dein Gerät. remmeta zeigt das und legt saubere Kopien an. Alles läuft auf deinem Rechner, deine Dateien
 werden nicht hochgeladen.
 
-**[⬇ Für Windows herunterladen](../../releases/latest)** · [English](README.md)
+**[⬇ Für Windows, macOS oder Linux herunterladen](../../releases/latest)** · [English](README.md)
 
 ![remmeta zeigt, was ein Foto verrät](bilder/anzeigen-de.png)
 
@@ -17,32 +17,45 @@ werden nicht hochgeladen.
 
 - **Bereinigen:** Speicherort der Kopien, neutrale Dateinamen, neutrales Dateidatum, besonders gründlicher Modus für Bilder
 - **Übertragen:** welche Angaben kopiert werden
-- **Programm:** Deutsch oder Englisch, hell oder dunkel, Rechtsklick-Menü im Explorer
+- **Programm:** Deutsch oder Englisch, hell oder dunkel, Rechtsklick-Menü im Explorer (Windows)
+- **Berichte:** in jedem Bereich als HTML, JSON oder Text speichern
 
-## Installieren (Windows 10 oder 11)
+## Installieren
 
-1. [ZIP-Datei herunterladen](../../releases/latest).
-2. Rechtsklick darauf → **Eigenschaften** → Haken bei **Zulassen** → **OK**.
-3. Entpacken und `remmeta.bat` doppelklicken.
+[Passende Datei herunterladen](../../releases/latest), dann:
 
-Versionen für macOS und Linux sind geplant.
+**Windows 10 oder 11** (`…windows-x64.zip`)
+
+1. Rechtsklick darauf → **Eigenschaften** → Haken bei **Zulassen** → **OK**.
+2. Entpacken und `remmeta.bat` doppelklicken.
+
+**macOS 15 oder neuer, Mac mit Apple-Chip** (`…macos-arm64.zip`)
+
+1. Entpacken und `remmeta` doppelklicken. macOS blockiert den ersten Start.
+2. **Systemeinstellungen** → **Datenschutz & Sicherheit** → unten **Dennoch öffnen**.
+
+**Linux, 64 Bit** (`…linux-x64.tar.xz`)
+
+1. Entpacken und im Ordner `./remmeta` starten.
 
 ---
 
 ## Mehr Details
 
 <details>
-<summary><b>Warum muss ich „Zulassen“ anhaken?</b></summary>
+<summary><b>Warum muss ich „Zulassen“ oder „Dennoch öffnen“ wählen?</b></summary>
 
-remmeta ist noch nicht digital signiert. Windows markiert heruntergeladene Dateien, und **Smart App Control** weigert sich
+remmeta ist noch nicht digital signiert. **macOS** fragt deshalb beim ersten Start nach. **Windows** markiert heruntergeladene Dateien, und **Smart App Control** weigert sich
 dann, `remmeta.bat` zu öffnen. „Zulassen“ entfernt diese Markierung nur für diese eine ZIP-Datei. Smart App Control musst
 und solltest du dafür nicht ausschalten.
 
-Mach das nur mit einer Datei von dieser Seite. Zum Prüfen führst du dies in PowerShell aus und vergleichst das Ergebnis mit
-der `.sha256`-Datei neben dem Download:
+Mach das nur mit einer Datei von dieser Seite. Zum Prüfen vergleichst du die Prüfsumme mit der `.sha256`-Datei neben dem
+Download:
 
-```powershell
-Get-FileHash .\remmeta-0.1.0-windows-x64.zip
+```
+Windows (PowerShell):  Get-FileHash .\remmeta-0.1.1-windows-x64.zip
+macOS:                 shasum -a 256 remmeta-0.1.1-macos-arm64.zip
+Linux:                 sha256sum remmeta-0.1.1-linux-x64.tar.xz
 ```
 
 Smart App Control kann trotzdem einzelne mitgelieferte Programme sperren. remmeta sagt dir dann, welcher Teil des
@@ -76,11 +89,14 @@ Ergebnisses fehlt.
 <details>
 <summary><b>Voraussetzungen und Entfernen</b></summary>
 
-Du brauchst Windows 10 oder 11 (64 Bit) mit der Microsoft Edge WebView2 Runtime; in Windows 11 ist sie schon enthalten.
-Getestet ist remmeta bisher nur unter Windows 11.
+- **Windows** 10 oder 11 (64 Bit) mit der Microsoft Edge WebView2 Runtime; in Windows 11 ist sie schon enthalten. Getestet
+  nur unter Windows 11.
+- **macOS** 15 oder neuer auf einem Mac mit Apple-Chip (M1 oder neuer). Intel-Macs gehen nicht.
+- **Linux** x86-64 mit glibc 2.34 oder neuer (zum Beispiel Ubuntu 22.04, Debian 12) und Perl, das meist schon installiert
+  ist. Bisher nur automatisch unter Ubuntu getestet, noch nicht im Alltag.
 
-Zum Entfernen schaltest du zuerst das Rechtsklick-Menü in den Einstellungen aus, falls du es eingeschaltet hast, und
-löschst dann den Ordner.
+Zum Entfernen löschst du den Ordner oder die App. Hast du unter Windows das Rechtsklick-Menü eingeschaltet, schalte es
+vorher in den Einstellungen aus.
 
 </details>
 
@@ -88,16 +104,19 @@ löschst dann den Ordner.
 <summary><b>Kommandozeile</b></summary>
 
 ```
-python\python.exe -m remmeta clean foto.jpg
-python\python.exe -m remmeta --help
+Windows:  python\python.exe -m remmeta clean foto.jpg
+macOS:    remmeta.app/Contents/MacOS/remmeta clean foto.jpg
+Linux:    ./remmeta clean foto.jpg
 ```
+
+Alle Befehle zeigt `--help`.
 
 </details>
 
 <details>
 <summary><b>Aus dem Quelltext starten</b></summary>
 
-Du brauchst Python 3.13 oder neuer.
+Du brauchst Python 3.13 oder neuer. Die Befehle gelten für Windows; unter macOS und Linux heißt es `.venv/bin/python`.
 
 ```
 python -m venv .venv
@@ -106,8 +125,8 @@ python -m venv .venv
 .venv\Scripts\python -m remmeta
 ```
 
-Tests: `.venv\Scripts\python -m pytest`. Windows-Paket: `.venv\Scripts\python scripts/bauen/windows.py`. Manche Kommentare im
-Code verweisen auf interne Notizen (`PLAN.md` u. a.), die nicht in diesem Repo liegen.
+Tests: `.venv\Scripts\python -m pytest`. Die Pakete bauen
+`scripts/bauen/windows.py`, `macos.py` und `linux.py`. Manche Kommentare im Code verweisen auf interne Notizen (`PLAN.md` u. a.), die nicht in diesem Repo liegen.
 
 </details>
 

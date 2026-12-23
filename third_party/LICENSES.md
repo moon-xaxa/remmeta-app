@@ -5,11 +5,15 @@ Windows-Paket am 23.12.2026. Versionen: `scripts/fetch_tools.py` und `scripts/ba
 
 **Wo die Lizenztexte liegen:** bei den Python-Paketen in `lib/<paket>.dist-info/`, bei Python in `python/LICENSE.txt`, bei
 FFmpeg in `vendor/…/ffmpeg/LICENSE.txt`, bei ExifTool und Strawberry Perl in `vendor/…/exiftool/exiftool_files/` (`LICENSE`,
-`Licenses_Strawberry_Perl.zip`), bei MediaInfo in `lib/pymediainfo/License.html`. Texte, die den Paketen fehlen, liegen in
-`third_party/licenses/`: Siegfried, WebView2, proxy_tools und die GPL 3.0, auf der die LGPL 3.0 von FFmpeg aufbaut.
+`Licenses_Strawberry_Perl.zip`), bei MediaInfo in `lib/pymediainfo/License.html`. In der macOS-App liegt alles unter
+`remmeta.app/Contents/Resources/`, die Lizenz von Python dort in `python/lib/python3.14/LICENSE.txt`. Texte, die den Paketen
+fehlen, liegen in `third_party/licenses/`: Siegfried, WebView2, proxy_tools, pyobjc, die Bibliotheken im Python für macOS und
+Linux, dazu LGPL 3.0 (FFmpeg, Qt) und GPL 3.0, auf der sie aufbaut. Im Linux-Programm liegt die Lizenz von Python in
+`python/lib/python3.14/LICENSE.txt`.
 
 **Quelltexte** der LGPL-, GPL- und MPL-Bestandteile, alle unverändert übernommen:
-- FFmpeg: https://github.com/FFmpeg/FFmpeg/commit/b19b76de55; Bauanleitung mit den Quellen aller eingebauten Bibliotheken:
+- FFmpeg für macOS: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz, Bauanleitung `scripts/bauen/macos_ffmpeg.sh` im Repo
+- FFmpeg für Windows und Linux: https://github.com/FFmpeg/FFmpeg/commit/b19b76de55; Bauanleitung mit den Quellen aller eingebauten Bibliotheken:
   https://github.com/FFmpeg-Builds/FFmpeg-Builds (Stand `autobuild-2026-11-30-12-45`)
 - ExifTool: liegt als Quelltext bei (Perl), auch unter https://github.com/exiftool/exiftool; Strawberry Perl:
   https://strawberryperl.com
@@ -20,13 +24,16 @@ FFmpeg in `vendor/…/ffmpeg/LICENSE.txt`, bei ExifTool und Strawberry Perl in `
 
 | Name | Version | Lizenz | Quelle | Plattformen |
 |---|---|---|---|---|
-| ExifTool | 13.68 | Perl Artistic License oder GPL (wie Perl) | https://exiftool.org (Downloads über SourceForge) | Windows (exe), macOS (Perl-Tarball) |
+| ExifTool | 13.68 | Perl Artistic License oder GPL (wie Perl) | https://exiftool.org (Downloads über SourceForge) | Windows (exe), macOS und Linux (Perl-Tarball) |
+| Archive::Zip (Perl-Modul für ExifTool) | 1.70 | Perl Artistic License oder GPL (wie Perl) | https://metacpan.org/dist/Archive-Zip | Linux (in Windows und macOS schon bei Perl dabei) |
 | Strawberry Perl (im Windows-Paket von ExifTool) | 5.32.1 | Perl Artistic License oder GPL; Startprogramm von Oliver Betz: CC0 | https://strawberryperl.com | Windows |
-| FFmpeg (ffmpeg, ffprobe) | n9.1-7-gb19b76de55, Build 2026-11-30 | LGPL 3.0 oder später (`--enable-version3`, ohne GPL/nonfree) | Builds von BtbN, geladen von https://github.com/FFmpeg-Builds/FFmpeg-Builds (win64-lgpl, statisch) | Windows; macOS folgt |
-| Siegfried (sf) | 1.11.9 (static, mit PRONOM-Signaturen) | Apache License 2.0; PRONOM-Daten der National Archives (UK): Open Government Licence 3.0 | https://github.com/richardlehane/siegfried | Windows, macOS (nur x86_64) |
+| FFmpeg (ffmpeg, ffprobe) | n9.1-7-gb19b76de55, Build 2026-11-30 | LGPL 3.0 oder später (`--enable-version3`, ohne GPL/nonfree) | Builds von BtbN, geladen von https://github.com/FFmpeg-Builds/FFmpeg-Builds (win64-lgpl, statisch; linux64-lgpl-shared) | Windows, Linux |
+| FFmpeg (ffmpeg, ffprobe) | 9.1 | LGPL 2.1 oder später (ohne GPL/nonfree) | https://ffmpeg.org, selbst gebaut mit `scripts/bauen/macos_ffmpeg.sh` | macOS |
+| dav1d (im FFmpeg für macOS enthalten) | 1.5.5 | BSD-2-Clause (Text in `ffmpeg/LICENSE.txt`) | https://code.videolan.org/videolan/dav1d | macOS |
+| Siegfried (sf) | 1.11.9 (static, mit PRONOM-Signaturen) | Apache License 2.0; PRONOM-Daten der National Archives (UK): Open Government Licence 3.0 | https://github.com/richardlehane/siegfried | Windows, macOS, Linux |
 | Python (Windows: „embeddable package“ von python.org) | 3.14.11 | PSF-2.0 (`python\LICENSE.txt` im Programm; enthält u. a. OpenSSL: Apache-2.0, SQLite: Public Domain) | https://www.python.org | Windows |
-
-Woher die Programme für Linux kommen, wird mit der Linux-Version festgelegt.
+| Python (python-build-standalone 20261215) | 3.14.11 | PSF-2.0; Bibliotheken darin (OpenSSL, SQLite, libffi u. a.): `licenses/python-bibliotheken-LICENSES.txt` | https://github.com/astral-sh/python-build-standalone | macOS, Linux |
+| libxcb-Zusatzbibliotheken (cursor, icccm, image, keysyms, render-util, shape, util) | aus Ubuntu 22.04 | MIT/X11 (`licenses/xcb-LICENSES.txt` im Linux-Programm) | https://xcb.freedesktop.org | Linux |
 
 ## Mitgelieferte Schrift (`src/remmeta/ui/static/fonts/`)
 
@@ -53,6 +60,10 @@ darf also „Inter“ heißen.
 | clr_loader (von pythonnet) | 0.3.1 | MIT | https://github.com/pythonnet/clr-loader |
 | cffi (von clr_loader) | 2.1.1 | MIT-0 | https://github.com/python-cffi/cffi |
 | pycparser (von cffi) | 3.12 | BSD-3-Clause | https://github.com/eliben/pycparser |
+| pyobjc: Core, Cocoa, Quartz, Security, UniformTypeIdentifiers, WebKit (von pywebview, macOS) | 13.1 | MIT | https://github.com/ronaldoussoren/pyobjc |
+| PySide6 und Qt 6 (Essentials, Addons, WebEngine), shiboken6 (von pywebview, Linux) | 6.12.1 | LGPL-3.0 (als eigene, austauschbare Bibliotheken; Quelltext: https://download.qt.io/official_releases/) | https://www.qt.io/qt-for-python |
+| Chromium (in Qt WebEngine enthalten, Linux) | laut Qt 6.12.1 | BSD-3-Clause, LGPL-2.1 u. a.; Liste: https://doc.qt.io/qt-6/qtwebengine-licensing.html | https://www.chromium.org |
+| QtPy (von pywebview, Linux) | 2.4.3 | MIT | https://github.com/spyder-ide/qtpy |
 | typing_extensions (von pywebview) | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions |
 | pikepdf | 10.18.4 | MPL-2.0 (Datei-bezogenes Copyleft: nur Änderungen an pikepdf selbst wären offenzulegen) | https://github.com/pikepdf/pikepdf |
 | qpdf (in pikepdf enthalten) | 12.4.2 | Apache-2.0 | https://github.com/qpdf/qpdf |
@@ -68,7 +79,7 @@ darf also „Inter“ heißen.
 | pybcj (von py7zr) | 1.0.8 | LGPL-2.1-or-later | https://github.com/miurahr/pybcj |
 | inflate64 (von py7zr) | 1.0.4 | LGPL-2.1-or-later | https://github.com/miurahr/inflate64 |
 | multivolumefile (von py7zr) | 0.2.3 | LGPL-2.1-or-later | https://github.com/miurahr/multivolume |
-| backports.zstd (von py7zr, nur Python < 3.14, also nicht im Windows-Paket; auch für .zst genutzt) | 1.9.0 | PSF-2.0 (enthält zstd: BSD-3-Clause, `LICENSE_zstd.txt`) | https://github.com/Rogdham/backports.zstd |
+| backports.zstd (von py7zr, nur Python < 3.14, also nicht in den fertigen Programmen; auch für .zst genutzt) | 1.9.0 | PSF-2.0 (enthält zstd: BSD-3-Clause, `LICENSE_zstd.txt`) | https://github.com/Rogdham/backports.zstd |
 | pycryptodomex (von py7zr) | 3.24.2 | BSD-2-Clause und Public Domain | https://www.pycryptodome.org |
 | brotli (von py7zr) | 1.2.1 | MIT | https://github.com/google/brotli |
 | psutil (von py7zr) | 7.2.2 | BSD-3-Clause | https://github.com/giampaolo/psutil |
@@ -79,9 +90,6 @@ darf also „Inter“ heißen.
 | PyYAML (von LnkParse3) | 6.0.4 | MIT | https://github.com/yaml/pyyaml |
 | fontTools | 4.69.1 | MIT | https://github.com/fonttools/fonttools |
 | asn1crypto | 1.5.1 | MIT | https://github.com/wbond/asn1crypto |
-
-Auf macOS bringt pywebview andere Abhängigkeiten mit (pyobjc); die kommen mit der macOS-Version in die Liste, die für Linux (GTK
-oder Qt) mit der Linux-Version.
 
 **LGPL-Bibliotheken (V6b, 13.12.2026):** py7zr mit pyppmd/pybcj/inflate64/multivolumefile und pycdlib stehen unter der
 LGPL. Das erlaubt die Weitergabe mit remmeta, solange sie als eigene, austauschbare Pakete beiliegen (nicht in den

@@ -181,6 +181,9 @@ def _zip_packer(infos: list[zipfile.ZipInfo], exs: list[dict], names: list[str])
         hints.append("Android-Werkzeuge (zipalign/apksigner)")
     if not hints and systems.get(0) and not ids and modes:
         hints.append("Python (zipfile) oder eine ähnliche Programmbibliothek – Unix-Rechte trotz Kennung „MS-DOS“")
+    elif not hints and systems.get(3) and not ids and any(
+            0 < zi.external_attr >> 16 < 0o1000 for zi in infos):
+        hints.append("Python (zipfile) oder eine ähnliche Programmbibliothek – Unix-Rechte ohne Angabe der Dateiart")
     elif not hints and systems.get(0) and not ids and versions.most_common(1)[0][0] == 20 and \
             all(zi.flag_bits & 0x800 == 0 for zi in infos):
         hints.append("älterer Windows-Explorer (ZIP-komprimierter Ordner) oder eine einfache Bibliothek")

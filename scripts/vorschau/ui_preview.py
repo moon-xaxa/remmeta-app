@@ -116,6 +116,7 @@ MOCK = r"""
       return { before: url, after: url };
     },
     clean_export: async () => ({ path: "C:\\Users\\Beispiel\\Dokumente\\bereinigt.remmeta.txt" }),
+    transfer_export: async (kind, table) => { window.__TABLE__ = table; return { path: "C:\\Users\\Beispiel\\Dokumente\\übertragen.remmeta." + kind }; },
     version: async () => D.remmeta,
     settings_set: async (c) => {
       Object.assign(S, c);

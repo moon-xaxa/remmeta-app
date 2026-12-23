@@ -6,13 +6,11 @@ Nur ausgedachte Daten (Canary-Werte), Dateien im Temp-Ordner.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-from conftest import CANARY, make_png
+from conftest import CANARY, make_png, needs_window
 
 from remmeta.core.report import to_text
 from remmeta.ui.api import Api
@@ -50,8 +48,7 @@ def test_html_has_clean_area() -> None:
     assert 'data-mode="bereinigen"' in html and 'id="clean"' in html and "remmetaClean" in html
 
 
-@pytest.mark.skipif(sys.platform not in ("win32", "darwin") or os.environ.get("REMMETA_NO_GUI") == "1",
-                    reason="Selbsttest im App-Fenster: nur Windows/macOS mit Bildschirm, aus mit REMMETA_NO_GUI=1")
+@needs_window
 def test_window_selftest_clean(tmp_path: Path) -> None:
     """Echtes Fenster: Datei hinzufügen, bereinigen, Ergebnis prüfen; seit M6b auch Vorher/Nachher und den
     ausführlichen Vergleich in „Anzeigen“ (Vorschau braucht ein Bild ab 8 Pixeln)."""

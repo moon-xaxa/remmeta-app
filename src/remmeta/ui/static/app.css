@@ -106,6 +106,14 @@ mark { background: none; color: inherit; padding: 0; }
 .btn-strong { background: var(--accent-strong); color: var(--accent-on); border-color: var(--accent-strong); }
 .btn-strong:hover { background: var(--accent-strong); opacity: .9; }
 .btn:disabled { opacity: .5; cursor: default; }
+/* „Speichern als HTML | JSON | Text“ */
+.save-as { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.save-as-text { color: var(--muted); }
+.save-as-btns { display: inline-flex; }
+.save-as-btns .btn { border-radius: 0; margin-left: -1px; }
+.save-as-btns .btn:first-child { border-radius: var(--r-small) 0 0 var(--r-small); margin-left: 0; }
+.save-as-btns .btn:last-child { border-radius: 0 var(--r-small) var(--r-small) 0; }
+.save-as-btns .btn:focus-visible { position: relative; z-index: 1; }
 .link {
   border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline;
   text-underline-offset: 2px;

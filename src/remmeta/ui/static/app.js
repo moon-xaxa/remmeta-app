@@ -218,8 +218,10 @@
       first = first || f;
     }
     if (res.skipped) toast(t("{n} weitere Dateien ausgelassen (höchstens {max} auf einmal)", { n: fmtNum(res.skipped), max: fmtNum(2000) }));
-    if (!first && (res.files || []).length) toast(t("Diese Dateien sind schon in der Liste"));
-    if (first && (state.sel === null || !current())) select(first.lid);
+    if (!current()) {  // nichts offen: die erste neue zeigen, sonst die schon bekannte aus dem Verlauf
+      const open = first || ((res.files || []).length ? findPath(res.files[0]) : null);
+      if (open) select(open.lid);
+    } else if (!first && (res.files || []).length) toast(t("Diese Dateien sind schon in der Liste"));
     renderList();
     pump();
   }
@@ -277,7 +279,7 @@
 
   function cancelQueue() {
     state.files = state.files.filter((f) => f.status !== "wait");
-    if (!current()) state.sel = state.files.length ? state.files[0].lid : null;
+    if (state.sel !== null && !current()) state.sel = state.files.length ? state.files[0].lid : null;
     renderList();
     renderView();
   }
@@ -560,9 +562,7 @@
           others.map((o) => h("option", { value: String(o.lid), text: o.name, selected: o.lid === state.compareWith })));
         actions.append(sel);
       }
-      actions.append(
-        h("button", { class: "btn", text: t("Als HTML speichern"), onclick: () => doExport(f, "html") }),
-        h("button", { class: "btn", text: t("Als JSON speichern"), onclick: () => doExport(f, "json") }));
+      actions.append(saveAs(async (kind) => (await api()).export(f.rid, kind)));
     }
     let meta;
     if (top) meta = node.path || f.path;
@@ -576,10 +576,19 @@
       h("p", { class: "path", text: meta }));
   }
 
-  async function doExport(f, kind) {
-    const res = await (await api()).export(f.rid, kind);
-    if (!res || res.cancelled) return;
-    toast(res.error ? res.error : t("Gespeichert: {path}", { path: res.path }));
+  // „Speichern als HTML | JSON | Text“, gleich in allen Bereichen; save(kind) ruft Python auf (dort der Dialog)
+  function saveAs(save) {
+    const run = (kind) => async () => {
+      const res = await save(kind);
+      if (!res || res.cancelled) return;
+      toast(res.error ? res.error : t("Gespeichert: {path}", { path: res.path }));
+    };
+    return h("span", { class: "save-as", role: "group", "aria-label": t("Speichern als") },
+      h("span", { class: "save-as-text", "aria-hidden": "true", text: t("Speichern als") }),
+      h("span", { class: "save-as-btns" },
+        h("button", { class: "btn", "aria-label": t("Als HTML speichern"), onclick: run("html"), text: "HTML" }),
+        h("button", { class: "btn", "aria-label": t("Als JSON speichern"), onclick: run("json"), text: "JSON" }),
+        h("button", { class: "btn", "aria-label": t("Als Text speichern"), onclick: run("txt"), text: t("Text") })));
   }
 
   // Gestalt G: keine Hervorhebung heikler Werte; das Urteil sagt in Worten, was die Datei verrät
@@ -1233,7 +1242,18 @@
     if (m === "uebertragen" && window.remmetaTransfer) window.remmetaTransfer.show();
     if (m === "bereinigen" && window.remmetaClean) window.remmetaClean.show();
   }
-  document.querySelectorAll(".mode[data-mode]").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  // Aus einem anderen Bereich zurück zu „Anzeigen“: wieder die leere Fläche für eine neue Datei; die bisherigen
+  // stehen im Verlauf. Nur beim Klick auf den Bereich, nicht wenn eine bestimmte Datei geöffnet wird.
+  function clickMode(m) {
+    if (m === "anzeigen" && mode !== "anzeigen") {
+      Object.assign(state, { sel: null, path: [], hex: null, compareWith: null });
+      renderList();
+      renderView();
+      $("#main").scrollTop = 0;
+    }
+    setMode(m);
+  }
+  document.querySelectorAll(".mode[data-mode]").forEach((b) => b.addEventListener("click", () => clickMode(b.dataset.mode)));
 
   // Hineinziehen (Pfade kommen über Python, window.py): je nach Bereich weiterleiten
   function drop(paths, x, y) {
@@ -1317,7 +1337,7 @@
   translatePage();
 
   window.remmeta = { addPaths, addFiles, compareFiles, toast, drop, setMode, h, api, fmtSize, copyText, explainError, t, fmtNum, locale, changeSetting, _state: state,
-                     noteAction, openImage, openPath, fileIcon, redraw, frame, say,
+                     noteAction, openImage, openPath, saveAs, fileIcon, redraw, frame, say,
                      mode: () => mode };
 
   const area = window.__REMMETA_AREA__;

@@ -3,7 +3,7 @@
 **See what your files reveal about you, and remove it.** Photos, videos and documents often contain your name, location
 and device. remmeta shows this and creates clean copies. Everything runs on your computer; your files are not uploaded.
 
-**[⬇ Download for Windows](../../releases/latest)** · [Deutsch](README.de.md)
+**[⬇ Download for Windows, macOS or Linux](../../releases/latest)** · [Deutsch](README.de.md)
 
 ![remmeta showing what a photo reveals](bilder/anzeigen-en.png)
 
@@ -16,32 +16,45 @@ and device. remmeta shows this and creates clean copies. Everything runs on your
 
 - **Clean:** where copies are saved, neutral file names, neutral file dates, extra-thorough mode for images
 - **Transfer:** which details are copied
-- **App:** English or German, light or dark, right-click menu in Explorer
+- **App:** English or German, light or dark, right-click menu in Explorer (Windows)
+- **Reports:** save them as HTML, JSON or text in every section
 
-## Install (Windows 10 or 11)
+## Install
 
-1. [Download the ZIP file](../../releases/latest).
-2. Right-click it → **Properties** → tick **Unblock** → **OK**.
-3. Extract it and double-click `remmeta.bat`.
+[Download the file for your system](../../releases/latest), then:
 
-macOS and Linux versions are planned.
+**Windows 10 or 11** (`…windows-x64.zip`)
+
+1. Right-click it → **Properties** → tick **Unblock** → **OK**.
+2. Extract it and double-click `remmeta.bat`.
+
+**macOS 15 or newer, Mac with Apple chip** (`…macos-arm64.zip`)
+
+1. Extract it and double-click `remmeta`. macOS blocks the first start.
+2. **System Settings** → **Privacy & Security** → **Open Anyway** at the bottom.
+
+**Linux, 64-bit** (`…linux-x64.tar.xz`)
+
+1. Extract it and run `./remmeta` in the folder.
 
 ---
 
 ## More details
 
 <details>
-<summary><b>Why do I have to tick “Unblock”?</b></summary>
+<summary><b>Why do I have to choose “Unblock” or “Open Anyway”?</b></summary>
 
-remmeta is not digitally signed yet. Windows marks downloaded files, and **Smart App Control** then refuses to open
+remmeta is not digitally signed yet. That is why **macOS** asks on the first start. **Windows** marks downloaded files, and **Smart App Control** then refuses to open
 `remmeta.bat`. "Unblock" removes that mark for this one ZIP file. You do not have to turn off Smart App Control, and you
 should not.
 
-Only do this with a file from this page. To check your download, run this in PowerShell and compare the result with the
-`.sha256` file next to the download:
+Only do this with a file from this page. To check your download, compare its checksum with the `.sha256` file next to
+the download:
 
-```powershell
-Get-FileHash .\remmeta-0.1.0-windows-x64.zip
+```
+Windows (PowerShell):  Get-FileHash .\remmeta-0.1.1-windows-x64.zip
+macOS:                 shasum -a 256 remmeta-0.1.1-macos-arm64.zip
+Linux:                 sha256sum remmeta-0.1.1-linux-x64.tar.xz
 ```
 
 Smart App Control may still block individual bundled programs. remmeta then tells you which part of the result is missing.
@@ -74,10 +87,14 @@ Smart App Control may still block individual bundled programs. remmeta then tell
 <details>
 <summary><b>Requirements and removal</b></summary>
 
-You need 64-bit Windows 10 or 11 with the Microsoft Edge WebView2 Runtime, which Windows 11 already includes. remmeta has
-been tested on Windows 11 only so far.
+- **Windows** 10 or 11 (64-bit) with the Microsoft Edge WebView2 Runtime, which Windows 11 already includes. Tested on
+  Windows 11 only.
+- **macOS** 15 or newer on a Mac with Apple chip (M1 or newer). Intel Macs are not supported.
+- **Linux** x86-64 with glibc 2.34 or newer (for example Ubuntu 22.04, Debian 12) and Perl, which is usually already
+  installed. So far only tested automatically on Ubuntu, not in everyday use.
 
-To remove remmeta, turn off the right-click menu in the settings if you enabled it, then delete the folder.
+To remove remmeta, delete the folder or the app. On Windows, first turn off the right-click menu in the settings if you
+enabled it.
 
 </details>
 
@@ -85,16 +102,19 @@ To remove remmeta, turn off the right-click menu in the settings if you enabled 
 <summary><b>Command line</b></summary>
 
 ```
-python\python.exe -m remmeta clean photo.jpg
-python\python.exe -m remmeta --help
+Windows:  python\python.exe -m remmeta clean photo.jpg
+macOS:    remmeta.app/Contents/MacOS/remmeta clean photo.jpg
+Linux:    ./remmeta clean photo.jpg
 ```
+
+`--help` lists all commands.
 
 </details>
 
 <details>
 <summary><b>Run from source</b></summary>
 
-You need Python 3.13 or newer.
+You need Python 3.13 or newer. The commands are for Windows; on macOS and Linux use `.venv/bin/python`.
 
 ```
 python -m venv .venv
@@ -103,8 +123,8 @@ python -m venv .venv
 .venv\Scripts\python -m remmeta
 ```
 
-Tests: `.venv\Scripts\python -m pytest`. Windows package: `.venv\Scripts\python scripts/bauen/windows.py`. The code comments
-are in German; some mention internal notes (`PLAN.md` and similar) that are not part of this repository.
+Tests: `.venv\Scripts\python -m pytest`. The packages are built by `scripts/bauen/windows.py`,
+`macos.py` and `linux.py`. The code comments are in German; some mention internal notes (`PLAN.md` and similar) that are not part of this repository.
 
 </details>
 

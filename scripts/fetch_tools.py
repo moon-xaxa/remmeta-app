@@ -1,6 +1,6 @@
 """Lädt die externen Programme in fester Version nach vendor/<plattform>/ und prüft SHA256.
 
-Aufruf:  python scripts/fetch_tools.py [--platform windows-x64|macos-arm64|macos-x64] [--force]
+Aufruf:  python scripts/fetch_tools.py [--platform windows-x64|macos-arm64|linux-x64] [--force]
 
 Die Programme werden nicht ins Git eingecheckt (vendor/ ist in .gitignore).
 Neue Version eintragen: URL und SHA256 in TOOLS ändern (SHA256 aus der offiziellen Prüfsummenliste
@@ -53,6 +53,8 @@ EXIFTOOL_VERSION = "13.68"
 FFMPEG_TAG = "autobuild-2026-11-30-12-45"  # Monatsbuild von BtbN, wird ca. 2 Jahre aufbewahrt
 # Statischer Build: Die DLLs des "shared"-Builds blockiert die Windows-Smart-App-Control.
 FFMPEG_NAME = "ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-9.1"
+_FFMPEG_LIBS = ("libavcodec.so.63.24.100", "libavdevice.so.63.5.100", "libavfilter.so.12.8.100",
+                "libavformat.so.63.16.100", "libavutil.so.61.19.100", "libswresample.so.7.6.100", "libswscale.so.10.5.100")
 SIEGFRIED_VERSION = "1.11.9"
 _SF = SIEGFRIED_VERSION.replace(".", "-")
 
@@ -82,9 +84,21 @@ TOOLS: list[Tool] = [
                 sha256="5a8826d52ecbf52147ad97326b00b35e00168b83fa068931f11be3984295b7bf",
                 rename={"exiftool(-k).exe": "exiftool.exe"},
             ),
-            # macOS: Perl-Distribution, läuft mit /usr/bin/perl
+            # macOS/Linux: Perl-Distribution, läuft mit /usr/bin/perl
             "macos-arm64": _EXIFTOOL_PERL,
-            "macos-x64": _EXIFTOOL_PERL,
+            "linux-x64": _EXIFTOOL_PERL,
+        },
+    ),
+    Tool(  # nur Linux: dem Perl des Systems fehlt es dort meist (in macOS und im Windows-Paket enthalten)
+        name="perl-archive-zip",
+        version="1.70",
+        license="Perl Artistic License oder GPL (wie Perl selbst)",
+        downloads={
+            "linux-x64": Download(
+                url="https://cpan.metacpan.org/authors/id/P/PH/PHRED/Archive-Zip-1.70.tar.gz",
+                sha256="8ac866983d05205f83ff44900d6aac9ca627b23d02a3caed519f7911e4f9c858",
+                keep=("lib/*", "README*", "LICENSE*"),
+            ),
         },
     ),
     Tool(
@@ -97,7 +111,16 @@ TOOLS: list[Tool] = [
                 sha256="b6542fbb6d391bab3c52f77210e2403b3804b90241c3099f8497d8f4ca772536",
                 keep=("bin/ffmpeg.exe", "bin/ffprobe.exe", "LICENSE.txt"),
             ),
-            # macOS: Quelle für einen LGPL-Build wird in M8 festgelegt.
+            "linux-x64": Download(
+                url=f"https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/{FFMPEG_TAG}/"
+                    f"{FFMPEG_NAME.replace('win64-lgpl', 'linux64-lgpl-shared')}.tar.xz",
+                sha256="aa4a7da5ba80ffa819dd4eed785a40a5b3e28b513d72e48670208ec8f2afbbfc",
+                # geteilte Bibliotheken: ffmpeg und ffprobe brauchen zusammen nur halb so viel Platz. Geladen werden sie unter
+                # dem kurzen Namen, der im Archiv ein (hier übersprungener) Link ist.
+                keep=("bin/ffmpeg", "bin/ffprobe", "LICENSE.txt", *(f"lib/{n}" for n in _FFMPEG_LIBS)),
+                rename={f"lib/{n}": "lib/" + ".".join(n.split(".")[:3]) for n in _FFMPEG_LIBS},
+            ),
+            # macOS: keine fertigen LGPL-Bauten; aus dem Quelltext mit scripts/bauen/macos_ffmpeg.sh.
         },
     ),
     Tool(
@@ -111,9 +134,13 @@ TOOLS: list[Tool] = [
                 sha256="9b30d4e6ab9517e2e20f3d0b952e3f816899ecfe264c8bb3a7c9dab56b2d8b75",
                 strip_top=False,
             ),
-            # Nur x86_64-Build verfügbar; auf Apple Silicon über Rosetta (in M8 prüfen).
+            # Heißt „mac64“, ist aber für Apple-Chips gebaut (arm64); für Intel-Macs gibt es keinen Bau.
             "macos-arm64": _SIEGFRIED_MAC,
-            "macos-x64": _SIEGFRIED_MAC,
+            "linux-x64": Download(
+                url=f"https://github.com/richardlehane/siegfried/releases/download/v{SIEGFRIED_VERSION}/siegfried_{_SF}_linux64_static.zip",
+                sha256="c8cb3ec3c536863bd477cea7cd1b1213843b4bcad7e9d64bcea4d131e2bb9a01",
+                strip_top=False,
+            ),
         },
     ),
 ]
@@ -183,8 +210,10 @@ def extract(archive: Path, dest: Path, strip_top: bool, keep: tuple[str, ...] = 
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with zf.open(info) as src, target.open("wb") as out:
                     shutil.copyfileobj(src, out)
-    elif archive.name.endswith((".tar.gz", ".tgz")):
-        with tarfile.open(archive, "r:gz") as tf:
+                if (info.external_attr >> 16) & 0o111:
+                    target.chmod(0o755)
+    elif archive.name.endswith((".tar.gz", ".tar.xz")):
+        with tarfile.open(archive, "r:*") as tf:
             for member in tf.getmembers():
                 target = _safe_target(dest, member.name, strip_top)
                 if target is None or not _wanted(dest, target, keep):
@@ -204,6 +233,9 @@ def extract(archive: Path, dest: Path, strip_top: bool, keep: tuple[str, ...] = 
 
 def install(tool: Tool, plat: str, force: bool = False) -> str:
     dl = tool.downloads.get(plat)
+    if dl is None and tool.name == "ffmpeg" and plat == "macos-arm64":
+        there = (VENDOR / plat / "ffmpeg" / "bin" / "ffmpeg").is_file()
+        return "ffmpeg: schon vorhanden" if there else "ffmpeg: bitte mit scripts/bauen/macos_ffmpeg.sh bauen"
     if dl is None:
         return f"{tool.name}: für {plat} noch nicht festgelegt – übersprungen"
     dest = VENDOR / plat / tool.name
@@ -245,6 +277,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--force", action="store_true", help="auch vorhandene Tools neu laden")
     args = ap.parse_args(argv)
     for tool in TOOLS:
+        if tool.name == "perl-archive-zip" and args.platform not in tool.downloads:
+            continue
         print(install(tool, args.platform, args.force))
     return 0
 

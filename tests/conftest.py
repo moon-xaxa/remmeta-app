@@ -30,6 +30,12 @@ for _d in (FIXTURES_DIR, *(TESTS_DIR / n for n in AREAS)):
 
 from remmeta.core.exiftool import ExifTool  # noqa: E402
 
+# Selbsttests im echten Fenster brauchen einen Bildschirm
+needs_window = pytest.mark.skipif(
+    os.environ.get("REMMETA_NO_GUI") == "1" or
+    sys.platform == "linux" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
+    reason="Selbsttest im App-Fenster: braucht einen Bildschirm, aus mit REMMETA_NO_GUI=1")
+
 CANARY = "RMCANARY_AUTHOR_Max_Mustermann"
 UNICODE_NAME = "Bild äöü ß 日本語 €.png"
 

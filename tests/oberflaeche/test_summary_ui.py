@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import make_fixtures as fx
-from conftest import make_png
+from conftest import make_png, needs_window
 from remmeta.cli import main as cli_main
 from remmeta.inspect import fmt, inspect_path
 from remmeta.inspect.export_html import render_html
@@ -169,8 +169,7 @@ def test_build_html_complete():
     assert "window.__X__ = 1;" in html and "Content-Security-Policy" in html
 
 
-@pytest.mark.skipif(sys.platform not in ("win32", "darwin") or os.environ.get("REMMETA_NO_GUI") == "1",
-                    reason="Selbsttest im App-Fenster: nur Windows/macOS mit Bildschirm, aus mit REMMETA_NO_GUI=1")
+@needs_window
 def test_window_selftest(fixtures):
     """Öffnet das echte Fenster kurz, lässt die Oberfläche zwei Dateien untersuchen und prüft das Ergebnis."""
     proc = subprocess.run([sys.executable, "-m", "remmeta", "app", "--selbsttest", str(fixtures["jpeg"]),

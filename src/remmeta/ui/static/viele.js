@@ -143,6 +143,20 @@
     for (const f of M[mode].files) if (f.result && f.row) lines.push([f.path, f.row.date_now || "–", f.row.place_now || "–", f.row.file_now || "–"].join("\t"));
     copyText(lines.join("\n"));
   }
+  // Aufbau: ui/reports.py. „nachher“ = neuer Wert nur, wenn er geschrieben wurde; sonst der alte
+  function resultTable(mode) {
+    const done = M[mode].files.filter((f) => f.result && f.row);
+    const after = (c, before) => {
+      if (!c || !["ok", "partial"].includes(c.status)) return before || "–";
+      return (c.clears ? t("gelöscht") : c.after || "–") + (c.status === "partial" ? ` (${t("teilweise")})` : "");
+    };
+    const word = (r) => [RESULT(r.status)[2], ...(r.problems || []), ...(r.notes || [])].join("; ");
+    return { name: mode === "aendern" ? t("geändert") : t("übertragen"), title: mode === "aendern" ? t("Datum/Ort geändert") : t("Übertragen"),
+      info: [...(mode === "viele" ? [["quelle", t("Quelle"), M.viele.params.source]] : []), ["ergebnis", t("Ergebnis"), summary(mode)]],
+      columns: [["datei", t("Datei")], ["aufnahmedatum_vorher", t("Aufnahmedatum vorher")], ["aufnahmedatum_nachher", t("Aufnahmedatum nachher")],
+        ["ort_vorher", t("Ort vorher")], ["ort_nachher", t("Ort nachher")], ["dateidatum_vorher", t("Datei geändert am (vorher)")], ["ergebnis", t("Ergebnis")]],
+      rows: done.map((f) => [f.path, f.row.date_now || "–", after(f.result.date, f.row.date_now), f.row.place_now || "–", after(f.result.place, f.row.place_now), f.row.file_now || "–", word(f.result)]) };
+  }
 
   // ---------- Darstellung ----------
   function change(before, cell) {
@@ -155,12 +169,13 @@
       cell && cell.reason ? h("span", { class: "tr-note", text: cell.reason }) : null];
   }
 
+  const RESULT = (status) => ({ ok: ["✓", "st-ok", t("übernommen")], partial: ["◐", "st-partial", t("teilweise")],
+    none: ["–", "dim", t("nichts zu ändern")] }[status] || ["✗", "st-fail", t("nicht geändert")]);
   function resultCell(f, s) {
     if (f.busy) return h("td", { class: "dim", text: t("wird geändert …") });
     const r = f.result;
     if (r) {
-      const [sym, cls, text] = { ok: ["✓", "st-ok", t("übernommen")], partial: ["◐", "st-partial", t("teilweise")],
-        none: ["–", "dim", t("nichts zu ändern")] }[r.status] || ["✗", "st-fail", t("nicht geändert")];
+      const [sym, cls, text] = RESULT(r.status);
       return h("td", { class: cls }, h("span", { class: "st-sym", "aria-hidden": "true", text: sym }), " ", text,
         ...(r.problems || []).map((x) => h("span", { class: "tr-note", text: x })), ...(r.notes || []).map((x) => h("span", { class: "tr-note", text: x })));
     }
@@ -185,20 +200,26 @@
     return tr;
   }
 
-  function banner(mode) {
-    const s = M[mode];
+  const counts = (s) => {
     const did = s.files.filter((f) => f.result);
-    const ok = did.filter((f) => f.result.status === "ok").length;
+    return { did, ok: did.filter((f) => f.result.status === "ok").length, left: s.files.filter((f) => !f.result && todo(f)).length };
+  };
+  function summary(mode) {
+    const { did, ok, left } = counts(M[mode]), n = did.length + left;
+    return n === 1 ? t("{k} von 1 Datei geändert", { k: ok }) : t("{k} von {n} Dateien geändert", { k: fmtNum(ok), n: fmtNum(n) });
+  }
+  function banner(mode) {
+    const { did, ok, left } = counts(M[mode]);
     const bad = did.filter((f) => f.result.status === "fail" || f.result.status === "partial").length;
-    const left = s.files.filter((f) => !f.result && todo(f)).length;
     return h("div", { class: `tr-result ${bad && !ok ? "fail" : bad || left ? "partial" : "ok"}`, tabindex: "-1", role: "status" },
-      h("p", { class: "tr-result-msg", text: did.length + left === 1 ? t("{k} von 1 Datei geändert", { k: ok }) : t("{k} von {n} Dateien geändert", { k: fmtNum(ok), n: fmtNum(did.length + left) }) }),
+      h("p", { class: "tr-result-msg", text: summary(mode) }),
       bad ? h("p", { class: "tr-result-err", text: t("{n} mit Problemen, siehe Spalte „Ergebnis“.", { n: fmtNum(bad) }) }) : null,
       left ? h("p", { text: t("Abgebrochen: {n} noch nicht geändert.", { n: fmtNum(left) }) }) : null,
-      h("p", { class: "tr-result-note", text: t("Die Werte von vorher stehen nur noch in der Tabelle. Zum Aufbewahren kopieren.") }),
+      h("p", { class: "tr-result-note", text: t("Die Werte von vorher stehen nur noch in der Tabelle. Zum Aufbewahren kopieren oder speichern.") }),
       h("p", { class: "tr-result-actions" },
         h("button", { class: "btn btn-strong", onclick: () => reset(mode), text: t("Neue Dateien") }),
-        h("button", { class: "btn", onclick: () => copyBefore(mode), text: t("Vorher-Werte kopieren") })));
+        h("button", { class: "btn", onclick: () => copyBefore(mode), text: t("Vorher-Werte kopieren") }),
+        R.saveAs(async (kind) => (await api()).transfer_export(kind, resultTable(mode)))));
   }
 
   function footer(mode) {

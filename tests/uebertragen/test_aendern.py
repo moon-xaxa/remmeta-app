@@ -140,7 +140,7 @@ def test_unwritable_type_gets_file_times_only(tmp_path):
     p.write_text("Hallo", encoding="utf-8")
     plan = edit_plan(p, Change(date=parse_when("2024-05-06 14:30", "+02:00"), place=(1.0, 2.0, None)))
     res = apply_plan(plan, recent_seconds=0)
-    assert res.ok == 2 and p.read_text(encoding="utf-8") == "Hallo" and overview(plan)["place"]["reason"]
+    assert res.ok == 1 + filetimes.can_set_created() and p.read_text(encoding="utf-8") == "Hallo" and overview(plan)["place"]["reason"]
 
 
 # --- Google-Fotos-Export ----------------------------------------------------------------------------------------------

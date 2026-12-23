@@ -2,7 +2,8 @@
 
     .venv\\Scripts\\python scripts/pruefung/tests_parallel.py [--prozesse 8] [--programm ORDNER] [pytest-Pfade …]
 
-``--programm``: statt der .venv das gebaute Windows-Programm prüfen (entpackter Ordner aus ``scripts/bauen/windows.py``).
+``--programm``: statt der .venv das gebaute Programm prüfen (Ordner in dist/ aus ``scripts/bauen/windows.py``,
+``macos.py`` oder ``linux.py``).
 
 Die drei Selbsttests im echten Fenster laufen hier nicht mit (Fenster stören sich gegenseitig); danach einzeln starten:
 
@@ -35,7 +36,7 @@ class Dev:
             return importlib.machinery.PathFinder.find_spec(name, [SITE])
 sys.meta_path.append(Dev)
 import pytest, remmeta
-assert remmeta.__file__.startswith(sys.prefix.rsplit(chr(92), 1)[0]), remmeta.__file__
+assert remmeta.__file__.startswith(PROGRAM), remmeta.__file__
 sys.exit(pytest.main(sys.argv[1:]))
 """
 
@@ -46,7 +47,8 @@ def pytest_cmd() -> list[str]:
     import pytest
 
     site = str(Path(pytest.__file__).parents[1])
-    return [str(PROGRAM / "python" / "python.exe"), "-c", _BUILT.replace("SITE", repr(site))]
+    python = PROGRAM / {"win32": "python/python.exe", "darwin": "pruefung/python"}.get(sys.platform, "python/bin/python3")
+    return [str(python), "-c", _BUILT.replace("SITE", repr(site)).replace("PROGRAM", repr(str(PROGRAM)))]
 
 
 PROGRAM: Path | None = None

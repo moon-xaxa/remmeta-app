@@ -47,6 +47,9 @@ overflow-wrap:anywhere}
 td.v small{display:block;margin-top:3px;font-family:"Segoe UI",system-ui,sans-serif;color:var(--muted)}
 .child{margin:20px 0 0 18px;padding-left:16px;border-left:3px solid var(--rule)}
 .child h2{font:600 16px/1.3 inherit;margin:0;overflow-wrap:anywhere}
+table.cols th{text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:10px 12px;background:var(--sunken)}
+table.cols td{padding:9px 12px;overflow-wrap:break-word;border-top:1px solid var(--rule)}
+table.cols td:first-child{overflow-wrap:anywhere}.ergebnis{margin-top:16px}
 footer{color:var(--muted);font-size:12px;margin-top:40px}
 """
 
@@ -121,18 +124,23 @@ def _node_html(r: Report) -> str:
     return "".join(parts)
 
 
+def page(title: str, body: list[str]) -> str:
+    """Rahmen aller HTML-Berichte. ``body``: fertiges HTML, Werte darin schon mit ``escape`` geschützt."""
+    now = dt.datetime.now().astimezone().isoformat(sep=" ", timespec="seconds")
+    foot = "<footer>" + escape(tr(f"Erstellt mit remmeta {__version__} am {fmt.date(now)}.")) + "</footer>"
+    return (f"<!DOCTYPE html><html lang=\"{language()}\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"
+            f"<title>{escape(title)} – remmeta</title><style>{_CSS}</style></head>"
+            f"<body><main>{''.join(body)}{foot}</main></body></html>")
+
+
 def render_html(report: Report) -> str:
     s = summarize(report)
-    now = dt.datetime.now().astimezone().isoformat(sep=" ", timespec="seconds")
     body = [f"<h1>{escape(report.name)}</h1>",
             f'<p class="meta">{escape(report.path or "")}</p>',
             _summary_html(s, report.preview), _groups_html(report)]
     if report.skipped_children:
         body.append('<p class="meta">' + escape(tr("Nicht untersucht:") + " " + "; ".join(map(tr, report.skipped_children))) + "</p>")
     body += [_node_html(c) for c in report.children]
-    body.append("<footer>" + escape(tr(f"Erstellt mit remmeta {__version__} am {fmt.date(now)}.")) + "</footer>")
-    return (f"<!DOCTYPE html><html lang=\"{language()}\"><head><meta charset=\"utf-8\">"
-            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"
-            f"<title>{escape(report.name)} – remmeta</title><style>{_CSS}</style></head>"
-            f"<body><main>{''.join(body)}</main></body></html>")
+    return page(report.name, body)

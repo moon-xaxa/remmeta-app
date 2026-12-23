@@ -11,6 +11,8 @@ import json
 import os
 import re
 import sys
+import threading
+import unicodedata
 from importlib import resources
 from pathlib import Path
 
@@ -36,6 +38,11 @@ def build_html(extra_head: str = "", extra_js: str = "") -> str:
     """index.html mit eingebettetem CSS und JS (eine Seite, keine nachgeladenen Dateien)."""
     static = resources.files("remmeta.ui") / "static"
     html = (static / "index.html").read_text(encoding="utf-8")
+    if sys.platform != "win32":
+        # pywebview ruft die Seite über eval() auf. Qt und WebKit (macOS) unterwerfen das den Regeln der Seite, WebView2
+        # nicht. Ohne die Ausnahme erreicht die Oberfläche Python nicht: keine Dateien, keine Einstellungen.
+        # Netzwerk und fremde Skriptdateien bleiben auch hier gesperrt (default-src 'none').
+        html = html.replace("script-src 'unsafe-inline'", "script-src 'unsafe-inline' 'unsafe-eval'", 1)
     css = (static / "app.css").read_text(encoding="utf-8")
     # Mitgelieferte Schrift (Inter, OFL, fonts/OFL-Inter.txt) als data: einbetten: die Seite lädt keine Dateien nach
     css = re.sub(r'url\("(fonts/[\w.-]+\.ttf)"\)', lambda m: 'url("data:font/ttf;base64,' +
@@ -90,6 +97,9 @@ def _bind_drop(window, api: Api) -> None:
     def on_drop(e):
         files = (e.get("dataTransfer") or {}).get("files") or []
         paths = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+        if sys.platform == "darwin":
+            # macOS liefert „ö“ zerlegt („o“ + Punkte); so stünde es auch im Namen der Kopie und störte unter Windows
+            paths = [unicodedata.normalize("NFC", p) for p in paths]
         if paths:
             # Position mitgeben: im Bereich „Übertragen“ entscheidet sie, ob Quelle oder Ziel gemeint ist
             x, y = e.get("clientX"), e.get("clientY")
@@ -100,6 +110,25 @@ def _bind_drop(window, api: Api) -> None:
                                "'Pfad der Datei nicht erhalten. Bitte „Dateien wählen“ benutzen.'))")
 
     window.dom.document.events.drop += DOMEventHandler(on_drop, prevent_default=True, stop_propagation=True)
+
+
+def _stop_waiting_after(closed: threading.Event) -> None:
+    """macOS und Linux: Schließt man das Fenster, während pywebview auf eine Antwort der Seite wartet, kommt sie nie, und remmeta
+    bliebe unsichtbar offen. Dieses Warten endet deshalb mit dem Fenster; alles andere (z. B. Schreiben) läuft zu Ende."""
+    gui = sys.modules.get("webview.platforms.qt") or sys.modules.get("webview.platforms.cocoa")
+    if gui is None:
+        return
+
+    class Waiting(threading.Semaphore):
+        def acquire(self, blocking=True, timeout=None):
+            if not blocking or timeout is not None:
+                return super().acquire(blocking, timeout)
+            while not super().acquire(timeout=0.5):
+                if closed.is_set():
+                    return False
+            return True
+
+    gui.Semaphore = Waiting
 
 
 def run(paths: list[str] | None = None, *, debug: bool = False, selftest: str | None = None,
@@ -121,7 +150,10 @@ def run(paths: list[str] | None = None, *, debug: bool = False, selftest: str | 
                                    min_size=(820, 560), background_color="#151517" if is_dark(theme) else "#F6F6F7", text_select=True)
     api._window = window
 
+    closed = threading.Event()
+
     def on_loaded():
+        _stop_waiting_after(closed)
         _bind_drop(window, api)
         apply_title_bar(window, settings.load()["theme"])
 
@@ -131,6 +163,7 @@ def run(paths: list[str] | None = None, *, debug: bool = False, selftest: str | 
 
     # private_mode: keine Cookies/Speicher auf der Platte; kein http_server (Seite kommt als HTML-Text)
     webview.start(debug=debug, private_mode=True, storage_path=None)
+    closed.set()
     try:
         from ..core.exiftool import shared
 

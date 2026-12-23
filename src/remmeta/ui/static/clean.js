@@ -95,12 +95,6 @@
     if (banner) banner.focus();
   }
 
-  async function exportReport(kind) {
-    const res = await (await api()).clean_export(kind);
-    if (res && res.path) toast(t("Bericht gespeichert: {path}", { path: res.path }));
-    else if (res && res.error) toast(res.error);
-  }
-
   async function reveal(path) {
     if (!await (await api()).clean_reveal(path)) toast(t("Die Kopie ist nicht mehr da oder der Ordner lässt sich nicht öffnen."));
   }
@@ -363,8 +357,7 @@
       h("p", { class: "tr-result-actions" },
         h("button", { class: "btn btn-strong", onclick: () => reset(), text: t("Neue Dateien") }),
         first ? h("button", { class: "btn", onclick: () => reveal(first.output), text: t("Im Ordner zeigen") }) : null,
-        h("button", { class: "btn", onclick: () => exportReport("txt"), text: t("Bericht speichern (Text)") }),
-        h("button", { class: "btn", onclick: () => exportReport("json"), text: t("Bericht speichern (JSON)") })));
+        R.saveAs(async (kind) => (await api()).clean_export(kind))));
   }
 
   function render() {
