@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:">
+<title>remmeta</title>
+<style>/*__CSS__*/</style>
+<!--__HEAD__-->
+</head>
+<body>
+<div class="layout">
+  <aside class="files" aria-label="Bereiche und Verlauf">
+    <div class="side-head">
+      <span class="wordmark" title="Version __VERSION__">remmeta</span>
+      <nav class="modes" aria-label="Bereich">
+        <button class="side-btn mode is-active" aria-current="page" data-mode="anzeigen" title="Zeigt, was eine Datei verrät (liest nur)">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5.2 8-5.2S18 10 18 10s-3 5.2-8 5.2S2 10 2 10z"/><circle cx="10" cy="10" r="2.3"/></svg>
+          <span class="side-name">Anzeigen</span>
+        </button>
+        <button class="side-btn mode" data-mode="bereinigen" title="Bereinigte Kopien ohne Metadaten anlegen">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l1.6 4.4L16 8.5l-4.4 1.6L10 14.5l-1.6-4.4L4 8.5l4.4-1.6z"/><path d="M15.5 13.5v3.5M13.8 15.2h3.5"/></svg>
+          <span class="side-name">Bereinigen</span>
+        </button>
+        <button class="side-btn mode" data-mode="uebertragen" title="Metadaten von einer Datei auf eine andere übertragen">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7h12.5M12.5 4l3 3-3 3M17 13H4.5M7.5 10l-3 3 3 3"/></svg>
+          <span class="side-name">Übertragen</span>
+        </button>
+      </nav>
+    </div>
+    <div class="files-head">
+      <span id="files-count">Verlauf · Keine Dateien</span>
+      <span class="files-add" id="bar-anzeigen">
+        <button id="pick-files" class="icon-btn" type="button" aria-label="Dateien wählen" title="Dateien wählen (Strg+O)" aria-keyshortcuts="Control+O">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 1.8H3.8v12.4h4.4M9 1.8l3.2 3.2v3M9 1.8V5h3.2"/><path d="M12 10v4.4M9.8 12.2h4.4"/></svg>
+        </button>
+        <button id="pick-folder" class="icon-btn" type="button" aria-label="Ordner wählen" title="Ordner wählen">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13H1.8V3h4.4l1.5 1.8h6.5V8"/><path d="M12 10v4.4M9.8 12.2h4.4"/></svg>
+        </button>
+      </span>
+      <button id="files-toggle" class="icon-btn" type="button" aria-controls="file-list" aria-expanded="true"
+              aria-label="Verlauf ausblenden" title="Verlauf ausblenden (Strg+B)" aria-keyshortcuts="Control+B">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z"/><path d="M6 3.5v9"/></svg>
+      </button>
+    </div>
+    <div class="files-search-row" id="files-search-row" hidden>
+      <input id="files-search" class="files-search" type="search" placeholder="Verlauf durchsuchen" spellcheck="false"
+             aria-label="Verlauf durchsuchen (Name, Typ, Ordner oder Tätigkeit)" aria-controls="file-list">
+    </div>
+    <p id="files-hits" class="files-hits" role="status" hidden></p>
+    <ul id="file-list" role="listbox" aria-label="Untersuchte Dateien"></ul>
+    <button id="clear" class="link files-clear" type="button" hidden>Liste leeren</button>
+    <p id="queue-info" class="queue" hidden></p>
+    <div class="side-foot">
+      <button id="open-settings" class="side-btn" type="button" aria-haspopup="dialog" title="Einstellungen">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h6M11.5 4.5H14M2 11.5h2.5M8 11.5h6"/><circle cx="9.75" cy="4.5" r="1.75"/><circle cx="6.25" cy="11.5" r="1.75"/></svg>
+        <span class="side-name">Einstellungen</span>
+      </button>
+    </div>
+  </aside>
+
+  <main id="main" tabindex="-1">
+    <section id="start" class="start" aria-labelledby="start-titel" hidden>
+      <div>
+        <h1 id="start-titel" class="start-titel">Was willst du tun?</h1>
+        <p class="start-text">Alles läuft auf diesem Rechner. Keine Datei wird hochgeladen.</p>
+      </div>
+      <div class="start-bereiche">
+        <button type="button" class="start-bereich" data-start="anzeigen" aria-keyshortcuts="1">
+          <span class="start-taste" aria-hidden="true">1</span><span class="start-name">Anzeigen</span>
+          <span class="start-beschr">Zeigt alles, was eine Datei über Person, Ort und Gerät verrät: Metadaten,
+            versteckte Daten, Hex.</span>
+          <span class="start-wirkung">liest nur</span>
+        </button>
+        <button type="button" class="start-bereich" data-start="bereinigen" aria-keyshortcuts="2">
+          <span class="start-taste" aria-hidden="true">2</span><span class="start-name">Bereinigen</span>
+          <span class="start-beschr">Legt eine Kopie ohne Metadaten an und prüft sie nach. Das Original bleibt
+            unverändert.</span>
+          <span class="start-wirkung">schreibt eine Kopie</span>
+        </button>
+        <button type="button" class="start-bereich" data-start="uebertragen" aria-keyshortcuts="3">
+          <span class="start-taste" aria-hidden="true">3</span><span class="start-name">Übertragen</span>
+          <span class="start-beschr">Kopiert Aufnahmedatum, Ort und Gerät auf andere Dateien oder ändert Datum
+            und Ort von Hand.</span>
+          <span class="start-wirkung">verändert das Ziel</span>
+        </button>
+      </div>
+      <p class="start-fuss">Dateien kannst du auch einfach hierher ziehen; sie werden dann angezeigt.</p>
+    </section>
+    <section id="empty" class="empty">
+      <div class="drop-hint">
+        <p class="drop-title">Datei hierher ziehen</p>
+        <p class="drop-actions">
+          <button class="btn btn-strong" data-action="pick-files">Dateien wählen</button>
+          <button class="btn" data-action="pick-folder">Ordner wählen</button>
+        </p>
+        <p class="drop-keys">Strg+O öffnet Dateien, Strg+F durchsucht die Felder.</p>
+      </div>
+    </section>
+    <section id="view" hidden></section>
+  </main>
+  <section id="clean" class="transfer" hidden aria-label="Bereinigen"></section>
+  <section id="transfer" class="transfer" hidden aria-label="Übertragen"></section>
+</div>
+
+<dialog id="lightbox" class="lightbox" aria-label="Großansicht">
+  <div class="lb-bar">
+    <span class="lb-name"></span>
+    <span class="lb-zoom" aria-live="polite"></span>
+    <button type="button" class="btn lb-out" aria-label="Verkleinern" title="Verkleinern (−)">−</button>
+    <button type="button" class="btn lb-fit" title="Ganzes Bild (0)">Einpassen</button>
+    <button type="button" class="btn lb-one" title="Originalgröße (1)">100 %</button>
+    <button type="button" class="btn lb-in" aria-label="Vergrößern" title="Vergrößern (+)">+</button>
+    <button type="button" class="btn lb-close" title="Schließen (Esc)">Schließen</button>
+  </div>
+  <div class="lb-stage"><img class="lb-img" alt="" draggable="false"></div>
+  <p class="lb-hint">Mausrad oder + / − zoomt, Ziehen verschiebt, Doppelklick wechselt zwischen Einpassen und 100 %.</p>
+</dialog>
+
+<dialog id="settings" class="settings" aria-labelledby="set-title">
+  <div class="set-box">
+    <h2 id="set-title" class="set-title">Einstellungen</h2>
+    <fieldset class="set-row">
+      <legend>Sprache</legend>
+      <div class="seg">
+        <label class="seg-btn"><input type="radio" name="language" value="system"><span>System</span></label>
+        <label class="seg-btn"><input type="radio" name="language" value="de"><span lang="de">Deutsch</span></label>
+        <label class="seg-btn"><input type="radio" name="language" value="en"><span lang="en">English</span></label>
+      </div>
+    </fieldset>
+    <fieldset class="set-row">
+      <legend>Darstellung</legend>
+      <div class="seg">
+        <label class="seg-btn"><input type="radio" name="theme" value="system"><span>System</span></label>
+        <label class="seg-btn"><input type="radio" name="theme" value="light"><span>Hell</span></label>
+        <label class="seg-btn"><input type="radio" name="theme" value="dark"><span>Dunkel</span></label>
+      </div>
+    </fieldset>
+    <p class="set-note">„System“ übernimmt die Einstellung deines Rechners. Gespeichert werden nur diese beiden Angaben.</p>
+    <fieldset class="set-row" id="set-shell" hidden>
+      <legend>Rechtsklick im Explorer</legend>
+      <label class="check"><input type="checkbox" id="shell-menu"> „Mit remmeta anzeigen“ und „Mit remmeta bereinigen“</label>
+      <p class="set-note set-sub">Windows 11 zeigt sie unter „Weitere Optionen anzeigen“ (oder Umschalt + Rechtsklick).</p>
+    </fieldset>
+    <p class="set-actions"><button type="button" class="btn set-close">Schließen</button></p>
+  </div>
+</dialog>
+
+<div id="drop-overlay" class="drop-overlay" hidden><p>Loslassen zum Untersuchen</p></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<p id="ansage" class="sr" role="status" aria-live="polite"></p>
+<script>/*__JS__*/</script>
+</body>
+</html>

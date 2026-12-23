@@ -1,0 +1,33 @@
+# Externe Programme (scripts/fetch_tools.py lädt sie)
+vendor/
+
+# Build-Artefakte
+dist/
+build/*
+!build/remmeta.spec
+*.egg-info/
+__pycache__/
+*.py[cod]
+
+# Umgebungen und Caches
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Echte Testdateien: bleiben lokal, nie ins Repo
+testdateien/
+
+# Browser-Snapshots, Editor
+.playwright-mcp/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Werkzeug-Einstellungen: bleiben lokal
+.claude/
+.impeccable/
+
+# Gestaltung (Phase D): Entwürfe (design/entwuerfe/) und Screenshots (design/screenshots/); bleiben lokal
+design/

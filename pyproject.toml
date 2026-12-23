@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "remmeta"
+version = "0.1.0"
+description = "Metadaten anzeigen, aus Dateien entfernen und übertragen (Windows, macOS, Linux)"
+readme = "README.md"
+requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "pymediainfo>=7.0",  # bringt libmediainfo für Windows und macOS mit
+    "Pillow>=11",  # Ähnlichkeits-Hash, später Paranoid-Modus
+    "pywebview>=5",  # App-Fenster (Windows: Edge WebView2, macOS: WKWebView, Linux: GTK/Qt)
+    "pikepdf>=10",  # PDF (bringt qpdf mit); zieht lxml und packaging nach
+    "olefile>=0.47",  # alte Office-Formate (OLE-Verbunddateien), Makros
+    "pefile>=2024.8.26",  # Windows-Programme (exe/dll)
+    "pyelftools>=0.31",  # Linux-Programme (ELF) mit Debug-Infos
+    "py7zr>=1.1",  # 7z lesen und entpacken (LGPL-2.1+); bringt backports.zstd mit (zstd vor Python 3.14)
+    "rarfile>=4.2",  # RAR-Köpfe lesen (ISC); entpackt wird mit dem eingebauten bsdtar
+    "pycdlib>=1.20",  # ISO 9660/Joliet/Rock Ridge/UDF (LGPL-2.1)
+    "LnkParse3>=1.6",  # Windows-Verknüpfungen .lnk (MIT); zieht PyYAML (MIT) nach
+    "fonttools>=4.55",  # Schriften TTF/OTF/WOFF (MIT); WOFF2 über brotli, das py7zr schon mitbringt
+    "asn1crypto>=1.5",  # Zertifikate/Schlüssel: X.509, CSR, CRL, PKCS#7/#8/#12 (MIT, reines Python)
+    # bewusst NICHT oletools: zieht pcodedmp (GPL-3) mit (third_party/LICENSES.md)
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+remmeta = "remmeta.cli:main"
+
+[project.gui-scripts]
+remmeta-app = "remmeta.ui.window:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"remmeta.i18n" = ["*.json"]
+"remmeta.ui" = ["static/*", "static/fonts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

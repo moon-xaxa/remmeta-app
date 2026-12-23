@@ -1,0 +1,147 @@
+"""App-Fenster (pywebview): lädt die Oberfläche als HTML-Text, ohne HTTP-Server und ohne offenen Port.
+
+Windows: Edge WebView2, macOS: WKWebView. Beim Hineinziehen liefert pywebview den vollen Pfad
+(``pywebviewFullPath``); die Dateien werden direkt vom Datenträger gelesen.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import sys
+from importlib import resources
+from pathlib import Path
+
+from .. import __version__, i18n
+from ..core import settings, shellmenu
+from .api import Api
+
+TITLE = "remmeta"
+
+
+def _boot_js() -> str:
+    """Einstellungen und englische Texte für die Seite (``app.js``, Abschnitt „Sprache und Darstellung“)."""
+    data = settings.load() | {"lang": i18n.language(), "systemLang": i18n.system_language(),
+                              "shellMenu": shellmenu.enabled(), "shellMenuSupported": shellmenu.supported()}
+    return (f"window.__REMMETA_SETTINGS__ = {_script_json(data)};\n"
+            f"window.__REMMETA_EN__ = {_script_json(i18n.ui_catalog())};\n"
+            # hell/dunkel schon vor dem ersten Zeichnen setzen (danach app.js, applyTheme)
+            "(() => { const s = window.__REMMETA_SETTINGS__.theme; document.documentElement.dataset.theme = s === 'dark' || "
+            "(s === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; })();")
+
+
+def build_html(extra_head: str = "", extra_js: str = "") -> str:
+    """index.html mit eingebettetem CSS und JS (eine Seite, keine nachgeladenen Dateien)."""
+    static = resources.files("remmeta.ui") / "static"
+    html = (static / "index.html").read_text(encoding="utf-8")
+    css = (static / "app.css").read_text(encoding="utf-8")
+    # Mitgelieferte Schrift (Inter, OFL, fonts/OFL-Inter.txt) als data: einbetten: die Seite lädt keine Dateien nach
+    css = re.sub(r'url\("(fonts/[\w.-]+\.ttf)"\)', lambda m: 'url("data:font/ttf;base64,' +
+                 base64.b64encode((static / m.group(1)).read_bytes()).decode("ascii") + '")', css)
+    js = "\n".join((static / name).read_text(encoding="utf-8") for name in ("app.js", "viele.js", "transfer.js", "clean.js"))
+    # Erst die festen Platzhalter, zuletzt die Skripte: so werden Platzhalter-Texte in Dateipfaden (extra_js) nicht
+    # ersetzt.
+    html = html.replace("__VERSION__", __version__).replace("<!--__HEAD__-->", f"<script>{_boot_js()}</script>{extra_head}")
+    return html.replace("/*__CSS__*/", css).replace("/*__JS__*/", extra_js + "\n" + js)
+
+
+def _script_json(value) -> str:
+    """JSON zum Einbetten in ``<script>``: ``</`` maskieren, sonst beendet ein Pfad wie ``…/</script>/…`` den Block."""
+    return json.dumps(value).replace("</", "<\\/")
+
+
+def system_dark() -> bool:
+    """Steht Windows auf dunkel? (nur für Fensterrahmen und Hintergrund vor dem Laden; die Seite fragt selbst)"""
+    if sys.platform != "win32":
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except OSError:
+        return False
+
+
+def is_dark(theme: str) -> bool:
+    return theme == "dark" or (theme == "system" and system_dark())
+
+
+def apply_title_bar(window, theme: str) -> None:
+    """Titelleiste passend zur gewählten Darstellung (Windows; sonst richtet sie sich nach dem System)."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        hwnd = ctypes.c_void_p(window.native.Handle.ToInt64())
+        on = ctypes.c_int(int(is_dark(theme)))
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), 4)  # DWMWA_USE_IMMERSIVE_DARK_MODE
+    except Exception:  # noqa: BLE001 - nur Aussehen
+        pass
+
+
+def _bind_drop(window, api: Api) -> None:
+    from webview.dom import DOMEventHandler
+
+    def on_drop(e):
+        files = (e.get("dataTransfer") or {}).get("files") or []
+        paths = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+        if paths:
+            # Position mitgeben: im Bereich „Übertragen“ entscheidet sie, ob Quelle oder Ziel gemeint ist
+            x, y = e.get("clientX"), e.get("clientY")
+            pos = f"{float(x)}, {float(y)}" if isinstance(x, (int, float)) and isinstance(y, (int, float)) else "null, null"
+            window.evaluate_js(f"window.remmeta && window.remmeta.drop({json.dumps(paths)}, {pos})")
+        elif files:
+            window.evaluate_js("window.remmeta && window.remmeta.toast(window.remmeta.t("
+                               "'Pfad der Datei nicht erhalten. Bitte „Dateien wählen“ benutzen.'))")
+
+    window.dom.document.events.drop += DOMEventHandler(on_drop, prevent_default=True, stop_propagation=True)
+
+
+def run(paths: list[str] | None = None, *, debug: bool = False, selftest: str | None = None,
+        area: str | None = None) -> int:
+    """Öffnet das Fenster und blockiert, bis es geschlossen wird. ``paths`` werden sofort geladen, im Bereich
+    ``area`` (Standard: „Anzeigen“)."""
+    import webview
+
+    settings.apply_language()
+    theme = settings.load()["theme"]
+    api = Api()
+    start = _script_json([str(Path(p).absolute()) for p in paths or []])
+    extra = f"window.__REMMETA_START__ = {start};"
+    if area:
+        extra += f"window.__REMMETA_AREA__ = {_script_json(area)};"
+    if selftest:
+        extra += f"window.__REMMETA_SELFTEST__ = {_script_json(selftest)};"
+    window = webview.create_window(TITLE, html=build_html(extra_js=extra), js_api=api, width=1280, height=840,
+                                   min_size=(820, 560), background_color="#151517" if is_dark(theme) else "#F6F6F7", text_select=True)
+    api._window = window
+
+    def on_loaded():
+        _bind_drop(window, api)
+        apply_title_bar(window, settings.load()["theme"])
+
+    window.events.loaded += on_loaded
+    if selftest:
+        api._selftest = {}
+
+    # private_mode: keine Cookies/Speicher auf der Platte; kein http_server (Seite kommt als HTML-Text)
+    webview.start(debug=debug, private_mode=True, storage_path=None)
+    try:
+        from ..core.exiftool import shared
+
+        shared().close()
+    except Exception:
+        pass
+    if selftest:
+        print(json.dumps(api._selftest, ensure_ascii=False))
+        return 0 if api._selftest.get("ok") else 1
+    return 0
+
+
+def main() -> int:
+    return run(sys.argv[1:], debug=bool(os.environ.get("REMMETA_DEBUG")))
