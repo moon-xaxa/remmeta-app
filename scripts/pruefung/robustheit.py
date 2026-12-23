@@ -128,7 +128,7 @@ def _supervise(jobs: list[dict], timeout: float, results: list[dict], lock: thre
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, text=True,
                                 encoding="utf-8")
         q: queue.Queue = queue.Queue()
-        threading.Thread(target=lambda: [q.put(x) for x in proc.stdout] + [q.put(None)], daemon=True).start()
+        threading.Thread(target=lambda proc=proc, q=q: [q.put(x) for x in proc.stdout] + [q.put(None)], daemon=True).start()
         while i < len(jobs):
             job = jobs[i]
             proc.stdin.write(job["pfad"] + "\n")

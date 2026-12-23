@@ -1,6 +1,6 @@
-"""Ganze Testsuite in mehreren Prozessen (nach Dateien aufgeteilt, jede mit eigenem Temp-Ordner).
+"""Ganze Testsuite in mehreren Prozessen (nach Dateien aufgeteilt, langsame in Stücken; jeder mit eigenem Temp-Ordner).
 
-    .venv\\Scripts\\python scripts/pruefung/tests_parallel.py [--prozesse 8] [--programm ORDNER] [pytest-Pfade …]
+    .venv\\Scripts\\python scripts/pruefung/tests_parallel.py [--prozesse 12] [--programm ORDNER] [pytest-Pfade …]
 
 ``--programm``: statt der .venv das gebaute Programm prüfen (Ordner in dist/ aus ``scripts/bauen/windows.py``,
 ``macos.py`` oder ``linux.py``).
@@ -52,22 +52,41 @@ def pytest_cmd() -> list[str]:
 
 
 PROGRAM: Path | None = None
+# Dateien, die am Stück länger brauchen als der ganze Rest: in so viele Stücke teilen
+PARTS = {"test_tb1b.py": 5, "test_tb1a.py": 3, "test_special.py": 3, "test_transfer.py": 3, "test_aendern.py": 3}
+
+
+def split(files: list[str]) -> list[list[str]]:
+    """Je Eintrag ein Prozess: eine ganze Datei oder ein Teil der Tests einer langsamen Datei."""
+    slow = [f for f in files if Path(f).name in PARTS]
+    if not slow:
+        return [[f] for f in files]
+    out = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *slow], cwd=ROOT,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    jobs = []
+    for f in slow:
+        ids = [line for line in out.splitlines() if line.startswith(Path(f).as_posix() + "::")]
+        n = PARTS[Path(f).name]
+        jobs += [part for i in range(n) if (part := ids[i::n])] or [[f]]  # nichts gefunden: Fehler zeigt der Lauf der Datei
+    return jobs + [[f] for f in files if f not in slow]
 
 
 def run(target: list[str], gui: bool = False) -> tuple[str, float, str]:
     env = os.environ | ({} if gui else {"REMMETA_NO_GUI": "1"})
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="remmeta-pytest-", ignore_cleanup_errors=True) as td:
-        p = subprocess.run([*pytest_cmd(), "-q", "-p", "no:cacheprovider", f"--basetemp={td}/t", *target],
+        names = Path(td) / "tests.txt"  # als Datei: Hunderte Testnamen sprengen unter Windows die Befehlszeile
+        names.write_text("\n".join(target), "utf-8")
+        p = subprocess.run([*pytest_cmd(), "-q", "-p", "no:cacheprovider", f"--basetemp={td}/t", f"@{names}"],
                            cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return target[0], time.time() - t0, p.stdout + p.stderr
+    return target[0].split("::")[0], time.time() - t0, p.stdout + p.stderr
 
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("pfade", nargs="*")
-    ap.add_argument("--prozesse", type=int, default=8)
+    ap.add_argument("--prozesse", type=int, default=max(4, (os.cpu_count() or 8) * 3 // 4))
     ap.add_argument("--programm", type=Path)
     a = ap.parse_args()
     global PROGRAM
@@ -77,7 +96,7 @@ def main() -> int:
     files.sort(key=lambda f: -(ROOT / f).stat().st_size)  # große zuerst, dann füllen kleine die Lücken
     t0, total, bad = time.time(), {}, []
     with ThreadPoolExecutor(a.prozesse) as pool:
-        for name, sec, out in pool.map(lambda f: run([f]), files):
+        for name, sec, out in pool.map(run, split(files)):
             last = out.strip().splitlines()[-1] if out.strip() else "keine Ausgabe"
             for n, what in re.findall(r"(\d+) (passed|failed|skipped|errors?)", last):
                 total[what] = total.get(what, 0) + int(n)

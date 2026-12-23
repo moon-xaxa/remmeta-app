@@ -39,6 +39,7 @@ PLATFORM = "macos-arm64"
 MIN_MACOS = "15.0"  # so verlangt es pikepdf
 PACKAGES = Path(__file__).with_name("macos-pakete.txt")
 START_C = Path(__file__).with_name("macos_start.c")
+ICON = Path(__file__).with_name("remmeta.icns")  # erzeugt von icon.py
 # Von python.org gibt es für macOS nur ein Installationsprogramm; python-build-standalone ist dasselbe Python zum
 # Mitliefern. SHA256 aus dem GitHub-Release.
 PYTHON_VERSION = "3.14.11"
@@ -108,12 +109,14 @@ def add_packages(dest: Path) -> None:
 def write_info(contents: Path, version: str) -> None:
     info = {"CFBundleIdentifier": "io.github.moon-xaxa.remmeta", "CFBundleName": "remmeta",
             "CFBundleDisplayName": "remmeta", "CFBundleExecutable": "remmeta", "CFBundlePackageType": "APPL",
+            "CFBundleIconFile": ICON.name,
             "CFBundleInfoDictionaryVersion": "6.0", "CFBundleShortVersionString": version, "CFBundleVersion": version,
             "CFBundleDevelopmentRegion": "en", "CFBundleLocalizations": ["en", "de"],
             "LSMinimumSystemVersion": MIN_MACOS, "LSArchitecturePriority": ["arm64"],
             "LSApplicationCategoryType": "public.app-category.utilities", "NSHighResolutionCapable": True,
             "NSHumanReadableCopyright": "MIT License", **dict.fromkeys(FOLDER_KEYS, FOLDER_TEXT["en"])}
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    shutil.copy2(ICON, contents / "Resources" / ICON.name)
     for lang, text in FOLDER_TEXT.items():
         folder = contents / "Resources" / f"{lang}.lproj"
         folder.mkdir(parents=True)

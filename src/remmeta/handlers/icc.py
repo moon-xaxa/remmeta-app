@@ -42,6 +42,9 @@ none new monochrome primaries d of
 """.split())
 
 
+MAX_PROFILE = 64 * 1024 * 1024  # entpackt (Schutz vor Dekompressionsbomben); übliche Profile: unter 4 MB
+
+
 class IccError(ValueError):
     pass
 
@@ -199,10 +202,13 @@ def png_sanitize(data: bytes) -> tuple[bytes, bool]:
         if ctype == b"iCCP":
             payload = data[start + 8:end - 4]
             _name, _, rest = payload.partition(b"\0")
+            unpack = zlib.decompressobj()
             try:
-                profile = zlib.decompress(rest[1:])
+                profile = unpack.decompress(rest[1:], MAX_PROFILE)
             except zlib.error as e:
                 raise IccError(f"ICC-Profil nicht lesbar: {e}") from e
+            if not unpack.eof:
+                raise IccError("ICC-Profil nicht lesbar: unvollständig oder zu groß")
             new, changed = sanitize(profile)
             body = b"ICC Profile\0\0" + zlib.compress(new, 9)
             out += struct.pack(">I", len(body)) + b"iCCP" + body + struct.pack(">I", zlib.crc32(b"iCCP" + body))

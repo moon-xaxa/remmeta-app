@@ -3,8 +3,7 @@ vendor/
 
 # Build-Artefakte
 dist/
-build/*
-!build/remmeta.spec
+build/
 *.egg-info/
 __pycache__/
 *.py[cod]

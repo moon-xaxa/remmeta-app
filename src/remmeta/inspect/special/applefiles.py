@@ -45,7 +45,7 @@ _DS_TYPES = {b"long": 4, b"shor": 4, b"bool": 1, b"type": 4, b"comp": 8, b"dutc"
 _DS_CODES = {b"Iloc", b"bwsp", b"lsvp", b"lsvP", b"icvp", b"pict", b"BKGD", b"ICVO", b"LSVO", b"fwi0", b"fwsw",
              b"fwvh", b"icgo", b"icsp", b"icvo", b"icvt", b"info", b"logS", b"lg1S", b"lssp", b"lsvo", b"lsvt",
              b"modD", b"moDD", b"phyS", b"ph1S", b"vSrn", b"vstl", b"cmmt", b"dilc", b"dscl", b"extn", b"GRP0",
-             b"ptbL", b"ptbN", b"clip", b"fdsc", b"glvp", b"Iloc", b"bRsV", b"pBBk", b"pBB0"}
+             b"ptbL", b"ptbN", b"clip", b"fdsc", b"glvp", b"bRsV", b"pBBk", b"pBB0"}
 _DS_LABELS = {b"cmmt": "Spotlight-Kommentar", b"ptbL": "Ursprünglicher Ordner (Papierkorb)",
               b"ptbN": "Ursprünglicher Name (Papierkorb)", b"modD": "Geändert", b"moDD": "Geändert",
               b"logS": "Größe", b"lg1S": "Größe", b"phyS": "Größe auf dem Datenträger", b"ph1S": "Größe auf dem Datenträger"}
@@ -348,7 +348,10 @@ class Bookmark:
 
 def _decode_nested(raw: bytes) -> Any:
     """Bearbeitungsdaten von Fotos (AAE): oft zlib-komprimierte plist."""
-    for attempt in (lambda d: zlib.decompress(d, -15), zlib.decompress, lambda d: d):
+    def inflate(wbits: int):
+        return lambda d: zlib.decompressobj(wbits).decompress(d, 64 << 20)
+
+    for attempt in (inflate(-15), inflate(15), lambda d: d):
         try:
             data = attempt(raw)
             return plistlib.loads(data)

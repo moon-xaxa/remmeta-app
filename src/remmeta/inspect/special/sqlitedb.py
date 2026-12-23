@@ -230,7 +230,7 @@ class Header:
     def __init__(self, b: Any, size: int):
         ps = _u16(b, 16)
         self.page_size = 65536 if ps == 1 else ps
-        self.write_ver, self.read_ver, self.reserved = b[18], b[19], b[20]
+        self.write_ver, self.reserved = b[18], b[20]
         self.change_counter = _u32(b, 24)
         self.pages_header = _u32(b, 28)
         self.freelist_trunk = _u32(b, 32)
@@ -265,7 +265,6 @@ class Scan:
         self.slack_bytes = 0
         self.freeblocks = 0
         self.btree_pages = 0
-        self.other_pages = 0  # Überlauf-, Pointer-Map-Seiten u. ä.
         self.deleted: list[str] = []  # Texte aus freiem Platz (Reihenfolge wie in der Datei)
         self.live: set[str] = set()  # Texte aus belegtem Platz
         self.truncated = False
@@ -319,14 +318,12 @@ def scan_pages(b: Any, h: Header, limit: int) -> Scan:
         ho = 100 if p == 1 else 0
         t = page[ho] if len(page) > ho else 0
         if t not in (2, 5, 10, 13):
-            s.other_pages += 1  # Überlauf-Seite: belegt
-            s.live.update(_texts(page[:usable], enc))
+            s.live.update(_texts(page[:usable], enc))  # Überlauf-Seite: belegt
             continue
         hsize = 12 if t in (2, 5) else 8
         first_fb, ncells, content = _u16(page, ho + 1), _u16(page, ho + 3), _u16(page, ho + 5) or 65536
         ptr_end = ho + hsize + 2 * ncells
         if not ptr_end <= content <= usable:
-            s.other_pages += 1
             continue
         s.btree_pages += 1
         holes: list[tuple[int, int]] = []

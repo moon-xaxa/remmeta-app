@@ -21,6 +21,7 @@ from ..core import settings, shellmenu
 from .api import Api
 
 TITLE = "remmeta"
+ICONS = Path(__file__).with_name("icon")  # erzeugt von scripts/bauen/icon.py
 
 
 def _boot_js() -> str:
@@ -50,13 +51,16 @@ def build_html(extra_head: str = "", extra_js: str = "") -> str:
     js = "\n".join((static / name).read_text(encoding="utf-8") for name in ("app.js", "viele.js", "transfer.js", "clean.js"))
     # Erst die festen Platzhalter, zuletzt die Skripte: so werden Platzhalter-Texte in Dateipfaden (extra_js) nicht
     # ersetzt.
+    icon = (ICONS / "remmeta.svg").read_text(encoding="utf-8").strip().replace("<svg ", '<svg aria-hidden="true" ', 1)
+    html = html.replace("<!--__ICON__-->", icon)
     html = html.replace("__VERSION__", __version__).replace("<!--__HEAD__-->", f"<script>{_boot_js()}</script>{extra_head}")
     return html.replace("/*__CSS__*/", css).replace("/*__JS__*/", extra_js + "\n" + js)
 
 
 def _script_json(value) -> str:
-    """JSON zum Einbetten in ``<script>``: ``</`` maskieren, sonst beendet ein Pfad wie ``…/</script>/…`` den Block."""
-    return json.dumps(value).replace("</", "<\\/")
+    """JSON zum Einbetten in ``<script>``: ``<`` maskieren, sonst beendet ein Pfad wie ``…/</script>/…`` den Block
+    (``<!--<script>`` verschluckt ihn)."""
+    return json.dumps(value).replace("<", "\\u003c")
 
 
 def system_dark() -> bool:
@@ -87,6 +91,25 @@ def apply_title_bar(window, theme: str) -> None:
         hwnd = ctypes.c_void_p(window.native.Handle.ToInt64())
         on = ctypes.c_int(int(is_dark(theme)))
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), 4)  # DWMWA_USE_IMMERSIVE_DARK_MODE
+    except Exception:  # noqa: BLE001 - nur Aussehen
+        pass
+
+
+def window_icon() -> str | None:
+    """Symbol für Fenster und Taskleiste. macOS nimmt das der App (``remmeta.icns``)."""
+    if sys.platform == "darwin":
+        return None
+    return str(ICONS / ("remmeta.ico" if sys.platform == "win32" else "remmeta.png"))
+
+
+def _own_taskbar_entry() -> None:
+    """Windows: sonst gilt das Fenster in der Taskleiste als Python und wird mit anderen Python-Programmen gruppiert."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("moon-xaxa.remmeta")
     except Exception:  # noqa: BLE001 - nur Aussehen
         pass
 
@@ -146,6 +169,7 @@ def run(paths: list[str] | None = None, *, debug: bool = False, selftest: str | 
         extra += f"window.__REMMETA_AREA__ = {_script_json(area)};"
     if selftest:
         extra += f"window.__REMMETA_SELFTEST__ = {_script_json(selftest)};"
+    _own_taskbar_entry()
     window = webview.create_window(TITLE, html=build_html(extra_js=extra), js_api=api, width=1280, height=840,
                                    min_size=(820, 560), background_color="#151517" if is_dark(theme) else "#F6F6F7", text_select=True)
     api._window = window
@@ -162,7 +186,7 @@ def run(paths: list[str] | None = None, *, debug: bool = False, selftest: str | 
         api._selftest = {}
 
     # private_mode: keine Cookies/Speicher auf der Platte; kein http_server (Seite kommt als HTML-Text)
-    webview.start(debug=debug, private_mode=True, storage_path=None)
+    webview.start(debug=debug, private_mode=True, storage_path=None, icon=window_icon())
     closed.set()
     try:
         from ..core.exiftool import shared

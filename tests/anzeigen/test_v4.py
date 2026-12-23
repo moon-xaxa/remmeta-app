@@ -60,10 +60,6 @@ def child(r: Report, start: str) -> Report:
     return c
 
 
-def all_values(r: Report) -> str:
-    return "\n".join(str(f.value) for fs in r.groups.values() for f in fs)
-
-
 # --- Hilfsfunktionen ---------------------------------------------------------------------------------------------
 
 def test_pdf_date():

@@ -83,11 +83,11 @@ darf also „Inter“ heißen.
 | pycryptodomex (von py7zr) | 3.24.2 | BSD-2-Clause und Public Domain | https://www.pycryptodome.org |
 | brotli (von py7zr) | 1.2.1 | MIT | https://github.com/google/brotli |
 | psutil (von py7zr) | 7.2.2 | BSD-3-Clause | https://github.com/giampaolo/psutil |
-| texttable (von py7zr) | 1.7.5 | MIT | https://github.com/foutaise/texttable |
+| texttable (von py7zr) | 1.7.6 | MIT | https://github.com/foutaise/texttable |
 | rarfile | 4.5 | ISC | https://github.com/markokr/rarfile |
 | pycdlib | 1.23.0 | LGPL-2.1-only | https://github.com/clalancette/pycdlib |
-| LnkParse3 | 1.6.0 | MIT | https://github.com/Matmaus/LnkParse |
-| PyYAML (von LnkParse3) | 6.0.4 | MIT | https://github.com/yaml/pyyaml |
+| LnkParse3 | 1.7.0 | MIT | https://github.com/Matmaus/LnkParse |
+| PyYAML (von LnkParse3) | 6.0.5 | MIT | https://github.com/yaml/pyyaml |
 | fontTools | 4.69.1 | MIT | https://github.com/fonttools/fonttools |
 | asn1crypto | 1.5.1 | MIT | https://github.com/wbond/asn1crypto |
 
@@ -107,5 +107,5 @@ Microsofts Spezifikation [MS-OVBA] (`inspect/special/vba.py`); RTF-Objekte ebenf
 Apple-Code-Signatur ohnehin eigens zerlegt werden muss; dasselbe gilt für .DS_Store, Lesezeichen/Alias und das
 Snappy-Format von iWork (`special/applefiles.py`).
 
-Nur für die Entwicklung (nicht ausgeliefert): pytest 9.2.0 (MIT) mit iniconfig (MIT), pluggy (MIT), Pygments
+Nur für die Entwicklung (nicht ausgeliefert): ruff 0.17.8 (MIT), pytest 9.2.0 (MIT) mit iniconfig (MIT), pluggy (MIT), Pygments
 (BSD-2-Clause) und colorama (BSD-3-Clause, nur Windows).

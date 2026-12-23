@@ -157,7 +157,10 @@
   const countWarn = (r) => Object.values(r.groups).flat().filter((f) => f.risk === "warn").length;
 
   // ---------- Verlauf: was mit einer Datei gemacht wurde ----------
-  const sameFile = (a, b) => a.toLowerCase() === b.toLowerCase();
+  // Linux unterscheidet Groß- und Kleinschreibung: „a.jpg“ und „A.jpg“ sind dort zwei Dateien
+  const IS_LINUX = /Linux/.test(navigator.platform || "");
+  const pathKey = (p) => IS_LINUX ? p : p.toLowerCase();
+  const sameFile = (a, b) => pathKey(a) === pathKey(b);
   function noteDone(f, what) {
     f.done = f.done || [];
     if (!f.done.includes(what)) f.done.push(what);
@@ -208,11 +211,11 @@
   function addFiles(res) {
     if (!res) return;
     if ((res.files || []).length) closeStart();
-    const known = new Set(state.files.map((f) => f.path.toLowerCase()));
+    const known = new Set(state.files.map((f) => pathKey(f.path)));
     let first = null;
     for (const p of res.files || []) {
-      if (known.has(p.toLowerCase())) continue;
-      known.add(p.toLowerCase());
+      if (known.has(pathKey(p))) continue;
+      known.add(pathKey(p));
       const f = { lid: nextLid++, path: p, name: baseName(p), status: "wait" };
       state.files.push(f);
       first = first || f;

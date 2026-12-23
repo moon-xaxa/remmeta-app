@@ -323,7 +323,7 @@
           later ? (later === 1 ? t("1 wird noch nicht unterstützt.") : t("{n} werden noch nicht unterstützt.", { n: later })) : "",
           t("Die Originale bleiben unverändert."), t("Schon Bereinigtes wird übersprungen, solange es unverändert ist.")].filter(Boolean).join(" ")
         : t("Keine der Dateien wird bisher unterstützt (Bilder: JPEG, PNG, WebP, GIF, HEIC, AVIF; Audio: MP3, AAC, WAV, FLAC, OGG/Opus, M4A; Video: MP4, MOV, M4V, MKV, WebM; Dokumente: PDF, Word, Excel, PowerPoint, OpenDocument, Text).")),
-      h("button", { class: "btn btn-strong", disabled: !n, onclick: run, text: t("Bereinigen") }));
+      h("button", { class: "btn btn-strong", disabled: !n || C.loading, onclick: run, text: t("Bereinigen") }));
   }
 
   function resultBanner() {

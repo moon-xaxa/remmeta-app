@@ -1,4 +1,4 @@
-# remmeta
+# <img src="src/remmeta/ui/icon/remmeta.svg" width="32" height="32" alt=""> remmeta
 
 **Sieh nach, was deine Dateien über dich verraten, und entferne es.** In Fotos, Videos und Dokumenten stecken oft dein Name,
 dein Standort und dein Gerät. remmeta zeigt das und legt saubere Kopien an. Alles läuft auf deinem Rechner, deine Dateien
@@ -53,9 +53,9 @@ Mach das nur mit einer Datei von dieser Seite. Zum Prüfen vergleichst du die Pr
 Download:
 
 ```
-Windows (PowerShell):  Get-FileHash .\remmeta-0.1.1-windows-x64.zip
-macOS:                 shasum -a 256 remmeta-0.1.1-macos-arm64.zip
-Linux:                 sha256sum remmeta-0.1.1-linux-x64.tar.xz
+Windows (PowerShell):  Get-FileHash .\remmeta-0.1.2-windows-x64.zip
+macOS:                 shasum -a 256 remmeta-0.1.2-macos-arm64.zip
+Linux:                 sha256sum remmeta-0.1.2-linux-x64.tar.xz
 ```
 
 Smart App Control kann trotzdem einzelne mitgelieferte Programme sperren. remmeta sagt dir dann, welcher Teil des

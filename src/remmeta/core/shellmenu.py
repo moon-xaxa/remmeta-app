@@ -19,12 +19,11 @@ import time
 from pathlib import Path
 
 from ..i18n import tr
-from .tools import is_frozen
 
 CLASSES = r"Software\Classes"
+ICON = Path(__file__).parents[1] / "ui" / "icon" / "remmeta.ico"
 _PLACES = ("*", "Directory")  # Dateien, Ordner
 _VERBS = {"remmeta.inspect": ("anzeigen", "Mit remmeta anzeigen"), "remmeta.clean": ("bereinigen", "Mit remmeta bereinigen")}
-AREAS = ("anzeigen", "bereinigen", "uebertragen")
 
 
 def supported() -> bool:
@@ -34,13 +33,9 @@ def supported() -> bool:
 def command(area: str) -> str:
     """Befehlszeile für die Registry. ``-P``: Der Explorer startet im Ordner der Datei; ohne ``-P`` lüde Python von dort
     gleichnamige Module (z. B. eine heruntergeladene ``json.py``)."""
-    if is_frozen():
-        prog = f'"{sys.executable}"'
-    else:
-        exe = Path(sys.executable)
-        gui = exe.with_name("pythonw.exe")  # ohne Konsolenfenster; remmeta.exe sperrt Smart App Control
-        prog = f'"{gui if gui.is_file() else exe}" -P -m remmeta'
-    return f'{prog} app --bereich {area} --sammeln "%1"'
+    exe = Path(sys.executable)
+    gui = exe.with_name("pythonw.exe")  # ohne Konsolenfenster; remmeta.exe sperrt Smart App Control
+    return f'"{gui if gui.is_file() else exe}" -P -m remmeta app --bereich {area} --sammeln "%1"'
 
 
 def enabled(root: str = CLASSES) -> bool:
@@ -63,6 +58,7 @@ def enable(root: str = CLASSES) -> None:
         for verb, (area, label) in _VERBS.items():
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"{root}\{place}\shell\{verb}") as k:
                 winreg.SetValueEx(k, "", 0, winreg.REG_SZ, tr(label))
+                winreg.SetValueEx(k, "Icon", 0, winreg.REG_SZ, str(ICON))
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"{root}\{place}\shell\{verb}\command") as k:
                 winreg.SetValueEx(k, "", 0, winreg.REG_SZ, command(area))
 

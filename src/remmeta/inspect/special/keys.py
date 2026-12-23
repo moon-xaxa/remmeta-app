@@ -1237,9 +1237,9 @@ def _pgp(st: _State, data: bytes, headers: dict, depth: int = 0) -> None:
                 r.add(g, "Mit Passwort verschlüsselt", how, note="symmetrisch: wer das Passwort kennt, kann lesen")
             elif tag == 8 and depth < 3:
                 algo = body[0]
-                raw = zlib.decompress(body[1:], -15 if algo == 1 else 15) if algo in (1, 2) else b""
+                raw = zlib.decompressobj(-15 if algo == 1 else 15).decompress(body[1:], 64 << 20) if algo in (1, 2) else b""
                 if raw:
-                    _pgp(st, raw[:64 << 20], {}, depth + 1)
+                    _pgp(st, raw, {}, depth + 1)
                 else:
                     r.add(g, "Komprimierte Daten", f"Verfahren {algo} (nicht entpackt)")
             elif tag == 11:

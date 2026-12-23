@@ -170,9 +170,11 @@ def _write_exiftool(plan: TransferPlan, et: ExifTool):
             shutil.copyfileobj(src, dst, 1 << 20)
         wr = et.write(tmp, args)
         if wr.updated and wr.ok:
+            if os.name != "nt":  # Zugriffsrechte behalten (neue Dateien dürfen sonst oft alle lesen)
+                shutil.copymode(tgt, tmp)
             os.replace(tmp, tgt)
-            if plan.target.fs and filetimes.can_set_created():
-                filetimes.set_times(tgt, created=plan.target.fs.created)
+            if fs := plan.target.fs:
+                filetimes.set_times(tgt, created=fs.created if filetimes.can_set_created() else None, modified=fs.modified)
         elif wr.updated:
             wr.updated = 0
         return wr

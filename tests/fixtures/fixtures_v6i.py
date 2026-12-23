@@ -25,11 +25,6 @@ def stl_binary(header: bytes = b"Exported from Blender-3.6.2 RMCANARY") -> bytes
     return header.ljust(80, b"\x00") + struct.pack("<I", len(tris)) + body
 
 
-def stl_ascii() -> str:
-    return ("solid RMCANARY_Teil\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 10 0 0\n"
-            "   vertex 0 20 0\n  endloop\n endfacet\nendsolid RMCANARY_Teil\n")
-
-
 def obj_and_mtl() -> tuple[str, str]:
     obj = ("# Blender v2.93.1 OBJ File: 'RMCANARY_haus.blend'\n# www.blender.org\nmtllib haus.mtl\no Wohnzimmer\n"
            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvn 0 0 1\nusemtl Wand\nf 1/1/1 2/1/1 3/1/1\n")

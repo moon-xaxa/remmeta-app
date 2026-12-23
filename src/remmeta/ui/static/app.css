@@ -76,9 +76,10 @@ mark { background: none; color: inherit; padding: 0; }
 
 /* ---------- Seitenleiste: Bereiche oben, Verlauf, Einstellungen unten ---------- */
 .side-head { padding: 16px 8px 10px; border-bottom: 1px solid var(--rule); }
-.wordmark { display: block; padding: 0 10px 12px; color: var(--accent-deep); font-weight: 650; font-size: 16px;
+.wordmark { display: flex; align-items: center; gap: 8px; padding: 0 10px 12px 9px; color: var(--accent-deep); font-weight: 650; font-size: 16px;
   letter-spacing: -.01em; }
 .modes { display: grid; gap: 2px; }
+.wordmark svg { width: 20px; height: 20px; flex: none; }
 .side-btn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0;
   border-radius: var(--r-small); background: none; color: var(--ink); font-weight: 500; text-align: left; cursor: pointer; }
 .side-btn:hover { background: var(--sunken); }
@@ -173,8 +174,9 @@ mark { background: none; color: inherit; padding: 0; }
 
 /* Verlauf zugeklappt: schmaler Streifen mit den Symbolen (Namen bleiben für Vorleseprogramme) */
 .layout.files-closed { grid-template-columns: 56px 1fr; }
-.files-closed .wordmark, .files-closed .files-head > :not(#files-toggle), .files-closed .files-search-row,
+.files-closed .files-head > :not(#files-toggle), .files-closed .files-search-row,
 .files-closed .files-hits, .files-closed #file-list, .files-closed .files-clear, .files-closed .queue { display: none !important; }
+.files-closed .wordmark { justify-content: center; padding: 0 0 12px; }
 .files-closed .side-btn { justify-content: center; padding: 6px 0; }
 .files-closed .side-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .files-closed .files-head { justify-content: center; padding: 10px 0; }

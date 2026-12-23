@@ -8,6 +8,7 @@ import base64
 import binascii
 import gzip
 import html
+import io
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -50,7 +51,7 @@ def _short(tag: str) -> str:
 
 def load_svg(data: bytes) -> str:
     if data[:2] == b"\x1f\x8b":
-        data = gzip.GzipFile(fileobj=__import__("io").BytesIO(data)).read(MAX_SVG + 1)[:MAX_SVG]
+        data = gzip.GzipFile(fileobj=io.BytesIO(data)).read(MAX_SVG + 1)[:MAX_SVG]
     for bom, enc in ((b"\xef\xbb\xbf", "utf-8"), (b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be")):
         if data.startswith(bom):
             return data[len(bom):].decode(enc, "replace")

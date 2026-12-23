@@ -36,7 +36,6 @@ G_RAR, G_RAR_LIST = "RAR-Archiv", "RAR-Inhalt"
 G_CAB, G_CAB_LIST = "CAB-Archiv", "CAB-Inhalt"
 G_ISO, G_ISO_LIST = "ISO-Abbild", "ISO-Inhalt"
 ORIGIN_7Z, ORIGIN_RAR, ORIGIN_CAB, ORIGIN_ISO = "7z-Eintrag", "RAR-Eintrag", "CAB-Eintrag", "ISO-Eintrag"
-ORIGINS = (ORIGIN_7Z, ORIGIN_RAR, ORIGIN_CAB, ORIGIN_ISO)
 MAX_TOOL_ENTRIES = 1000  # mehr Einträge entpackt bsdtar nicht (es entpackt immer alles)
 
 _WIN_ATTRS = ((0x01, "schreibgeschützt"), (0x02, "versteckt"), (0x04, "System"))
@@ -533,7 +532,7 @@ def parse_cab(b) -> dict:
             out[key] = (cab, disk)
     folders = []
     for _ in range(n_folders):
-        _, n_data, comp = struct.unpack_from("<IHH", b, p)
+        _, _, comp = struct.unpack_from("<IHH", b, p)
         folders.append(comp)
         p += 8 + res_folder
     out["folders"] = folders

@@ -12,6 +12,7 @@
     plan: null,       // Antwort von transfer_plan
     result: null,     // Ergebnis von transfer_apply
     busy: "",         // Text während des Lesens/Schreibens
+    writing: false,   // transfer_apply läuft: Quelle und Ziel stehen fest
     preset: "datum",  // gemerkte Schnellauswahl
     clearEmpty: false, // „Auch leere Felder im Ziel löschen“ (bleibt für das nächste Paar)
     custom: null,     // gemerkte eigene Auswahl: {keys: Set, off: Map(key → Set(targets))}
@@ -26,8 +27,11 @@
   let tab = "datei";
   const B = () => window.remmetaBatch;
   const many = () => B()._state.viele.files.length > 0;
+  // Während geschrieben wird, bleiben Quelle und Ziel, wie sie sind (sonst zeigt das Ergebnis die falsche Datei)
+  const locked = () => T.writing || B().busy();
 
   async function setTargets(paths) {
+    if (locked()) return;
     const list = paths.filter((p) => !T.source || p !== T.source.path);
     if (list.length === 1 && !many()) { await setFile("target", list[0]); return; }
     T.target = null; T.plan = null; T.result = null; T.applyError = "";
@@ -43,6 +47,7 @@
   async function setFile(zone, path) {
     const a = await api();
     const info = await a.transfer_info(path);
+    if (locked()) return;
     if (info.error) { T.error = info.error; render(); return; }
     T.error = "";
     T.applyError = "";
@@ -67,7 +72,7 @@
   }
 
   async function drop(paths, x, y) {
-    if (!paths || !paths.length || B().busy()) return;
+    if (!paths || !paths.length || locked()) return;
     if (tab !== "datei") { await B().add(tab, paths); return; }
     if (T.source && !T.result && (paths.length > 1 || many())) {
       if (paths.length === 1 && zoneAt(x, y) === "source") await setFile("source", paths[0]);
@@ -78,6 +83,7 @@
     if (paths.length === 2) {
       if (T.result) resetPair(false);
       const order = await (await api()).transfer_order(paths);
+      if (locked()) return;
       T.source = null; T.target = null;
       await setFile("source", order[0]);
       await setFile("target", order[1]);
@@ -100,6 +106,7 @@
   }
 
   function clearZone(zone) {
+    if (locked()) return;
     if (many()) {
       if (zone === "target") { B().reset("viele"); return; }
       B().reset("viele", false);
@@ -113,6 +120,7 @@
   }
 
   async function swap() {
+    if (locked()) return;
     [T.source, T.target] = [T.target, T.source];
     T.plan = null;
     T.result = null;
@@ -128,15 +136,20 @@
   }
 
   // ---------- Feldliste ----------
+  let planRun = 0;
   async function loadPlan() {
+    const run = ++planRun, { source, target } = T;
     T.busy = t("Dateien werden gelesen …");
     R.say(T.busy);
     render();
     let res;
     try {
-      res = JSON.parse(await (await api()).transfer_plan(T.source.path, T.target.path, T.preset, "quelle", T.clearEmpty));
+      res = JSON.parse(await (await api()).transfer_plan(source.path, target.path, T.preset, "quelle", T.clearEmpty));
     } catch (e) { res = { error: String(e) }; }
+    if (run !== planRun) return;  // inzwischen läuft eine neuere Anfrage
     T.busy = "";
+    const same = (a, b) => a && a.path === b.path;
+    if (!same(T.source, source) || !same(T.target, target)) { render(); return; }  // Datei inzwischen entfernt oder gewechselt
     T.plan = res;
     if (!res.error) {
       if (T.custom) applyCustom(); else applyPreset(T.preset);
@@ -204,11 +217,13 @@
       sel[r.key] = { selected: !!r.selected, off: r.actions.filter((a) => !a.selected).map((a) => a.target) };
     }
     T.busy = t("Wird übertragen … Große Videos werden dabei einmal vollständig umkopiert.");
+    T.writing = true;
     R.say(T.busy);
     render();
     let res;
     try { res = JSON.parse(await (await api()).transfer_apply({ rows: sel })); } catch (e) { res = { error: String(e) }; }
     T.busy = "";
+    T.writing = false;
     // Abbruch mit Ausnahme: bleibende Meldung an der Stelle des Ergebnisses (das Ziel wird direkt verändert)
     T.applyError = res.error && !res.result ? res.error : "";
     if (!T.applyError) {
@@ -270,7 +285,7 @@
   function fmtDuration(s) {
     const n = Number(s);
     if (!isFinite(n) || n <= 0) return "";
-    const m = Math.floor(n / 60), sec = Math.round(n % 60);
+    const total = Math.round(n), m = Math.floor(total / 60), sec = total % 60;
     return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(sec).padStart(2, "0")} h`
       : `${m}:${String(sec).padStart(2, "0")} min`;
   }
@@ -305,12 +320,12 @@
           ? h("p", { class: "zone-warn", text: t("Dieser Dateityp kann keine Metadaten speichern; nur die Dateidaten gehen.") })
           : null,
         h("p", { class: "zone-actions" },
-          h("button", { class: "link", onclick: () => pickInto(kind), text: t("Andere wählen") }),
-          h("button", { class: "link", onclick: () => clearZone(kind), text: t("Entfernen") })),
+          h("button", { class: "link", disabled: locked(), onclick: () => pickInto(kind), text: t("Andere wählen") }),
+          h("button", { class: "link", disabled: locked(), onclick: () => clearZone(kind), text: t("Entfernen") })),
       ]
       : [
         h("p", { class: "zone-empty", text: isSource ? t("Datei hierher ziehen") : t("Eine oder mehrere Dateien hierher ziehen") }),
-        h("p", { class: "zone-actions" }, h("button", { class: "btn", onclick: () => pickInto(kind), text: isSource ? t("Datei wählen") : t("Dateien wählen") })),
+        h("p", { class: "zone-actions" }, h("button", { class: "btn", disabled: locked(), onclick: () => pickInto(kind), text: isSource ? t("Datei wählen") : t("Dateien wählen") })),
       ];
     return h("div", { class: `zone ${f ? "has-file" : ""} zone-${kind}`, "data-zone": kind },
       h("p", { class: "zone-title" }, h("strong", { text: title }), " ", sub),
@@ -597,7 +612,7 @@
   }
 
   // Strg+O: das nächste leere Feld füllen (nach einem Durchlauf beginnt ein neues Paar)
-  const pickNext = () => { if (B().busy()) return; if (tab !== "datei") B().pick(tab); else if (!T.busy) pickInto(!T.source || T.result ? "source" : "target"); };
+  const pickNext = () => { if (locked()) return; if (tab !== "datei") B().pick(tab); else if (!T.busy) pickInto(!T.source || T.result ? "source" : "target"); };
   window.remmetaTransfer = { show: render, drop, setFile, setTargets, relabel, pick: pickNext, setTab: (x) => { tab = x; render(); }, _state: T };
 
   // ---------- Selbsttest (`remmeta app --selbsttest-uebertragen QUELLE ZIEL`) ----------

@@ -13,7 +13,18 @@ def test_platform_tag():
 def test_tool_found_in_vendor(name):
     cmd = tools.find(name)
     assert cmd.path.is_file()
-    assert cmd.source in ("bundle", "vendor", "PATH")
+    assert cmd.source in ("vendor", "PATH")
+
+
+def test_version_is_the_same_everywhere():
+    import tomllib
+    from pathlib import Path
+
+    import remmeta
+
+    project = Path(__file__).resolve().parents[2]  # nicht PROJECT_ROOT: das gebaute Programm hat keine pyproject.toml
+    data = tomllib.loads((project / "pyproject.toml").read_text("utf-8"))
+    assert data["project"]["version"] == remmeta.__version__
 
 
 def test_unknown_tool():

@@ -1,4 +1,4 @@
-# remmeta
+# <img src="src/remmeta/ui/icon/remmeta.svg" width="32" height="32" alt=""> remmeta
 
 **See what your files reveal about you, and remove it.** Photos, videos and documents often contain your name, location
 and device. remmeta shows this and creates clean copies. Everything runs on your computer; your files are not uploaded.
@@ -52,9 +52,9 @@ Only do this with a file from this page. To check your download, compare its che
 the download:
 
 ```
-Windows (PowerShell):  Get-FileHash .\remmeta-0.1.1-windows-x64.zip
-macOS:                 shasum -a 256 remmeta-0.1.1-macos-arm64.zip
-Linux:                 sha256sum remmeta-0.1.1-linux-x64.tar.xz
+Windows (PowerShell):  Get-FileHash .\remmeta-0.1.2-windows-x64.zip
+macOS:                 shasum -a 256 remmeta-0.1.2-macos-arm64.zip
+Linux:                 sha256sum remmeta-0.1.2-linux-x64.tar.xz
 ```
 
 Smart App Control may still block individual bundled programs. remmeta then tells you which part of the result is missing.

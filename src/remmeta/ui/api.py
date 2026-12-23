@@ -90,6 +90,7 @@ class Api:
         self._settings_lock = threading.Lock()
         self._counter = 0
         self._selftest: dict | None = None  # nur beim Selbsttest (window.run(selftest=...))
+        self._tplan_run = 0  # laufende Nummer der Anfragen: nur die neueste Feldliste gilt
         self._tplan = None  # Feldliste des Bereichs „Übertragen“ (transfer.plan.TransferPlan)
         self._tresult: dict[str, Any] | None = None  # Ergebnis des letzten Übertragens (deutsch, für Sprachwechsel)
         self._batch = Batch()  # „Übertragen“ mit vielen Dateien
@@ -306,14 +307,18 @@ class Api:
         from ..transfer import build_plan
         from ..transfer.fields import PRESET_LABELS, PRESETS
 
+        self._tplan_run += 1
+        run = self._tplan_run
+        self._tplan = None  # die alte Liste darf ab jetzt nicht mehr geschrieben werden
         try:
             with self._lock:
                 plan = build_plan(source, target, preset=preset if preset in PRESETS else "datum", fs_mode=fs_mode,
                                   clear_empty=bool(clear_empty))
         except Exception as e:
             return json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False)
-        self._tplan = plan
-        self._tresult = None
+        if run == self._tplan_run:
+            self._tplan = plan
+            self._tresult = None
         return json.dumps(tr_plan(_plan_payload(plan) | {"presets": PRESETS, "preset_labels": PRESET_LABELS}),
                           ensure_ascii=False, default=str)
 

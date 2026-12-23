@@ -121,7 +121,7 @@ _ALLOWED: dict[str, set[str]] = {
               "Unknown_avcC", "Unknown_dfLa", "Unknown_dOps", "Unknown_glbl", "Unknown_mp4a", "LayoutFlags",
               "AudioChannelTypes", "NumChannelDescriptions", "VendorID", "Stereoscopic3D", "MetadataSource",
               "PoseYawDegrees", "PosePitchDegrees", "PoseRollDegrees", "ProjectionBoundsTop",
-              "ProjectionBoundsBottom", "ProjectionBoundsLeft", "ProjectionBoundsRight", "ProjectionType",
+              "ProjectionBoundsBottom", "ProjectionBoundsLeft", "ProjectionBoundsRight",
               "PurchaseFileFormat", "MaxContentLightLevel", "MaxFrameAverageLightLevel", "Matroska_0x07e7",
               "Matroska_0x15b0", "Matroska_0x13c0", "Matroska_0x3670",
               # TB1c2: kompakte Sample-Größen (stz2); Untertitelspuren (tx3g, QuickTime-Text, WebVTT): Medienkopf,

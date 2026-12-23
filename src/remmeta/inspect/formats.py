@@ -125,7 +125,7 @@ def parse_png(b, start: int, limit: int) -> Parsed:
                 elif ctype == b"zTXt":
                     value = zlib.decompressobj().decompress(rest[1:], 4 * 1024 * 1024).decode("latin-1")
                 else:
-                    comp, _method = rest[0], rest[1]
+                    comp = rest[0]
                     lang, _, rest2 = rest[2:].partition(b"\x00")
                     _trans, _, txt = rest2.partition(b"\x00")
                     if comp:

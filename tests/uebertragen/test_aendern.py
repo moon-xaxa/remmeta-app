@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -215,6 +216,43 @@ def test_wrong_extension(tmp_path):
 # --- Viele Ziele und Schnittstelle der Oberfläche -----------------------------------------------------------------------
 
 
+def test_wrong_extension_keeps_file_date_and_mode(tmp_path):
+    """Der Ausweichweg ersetzt die Datei: Änderungsdatum und Zugriffsrechte müssen trotzdem bleiben."""
+    p = tmp_path / "IMG_1.HEIC"
+    jpeg(tmp_path / "a.jpg").replace(p)
+    if os.name != "nt":
+        p.chmod(0o600)
+    filetimes.set_times(p, modified=1_600_000_000 * filetimes.NS)
+    before = filetimes.read(p)
+    _, res = run(p, Change(date=parse_when("2024-05-06 14:30", "+02:00"), file_times=False))
+    assert res.written
+    after = filetimes.read(p)
+    assert after.modified == before.modified
+    if filetimes.can_set_created():
+        assert after.created == before.created
+    if os.name != "nt":
+        assert p.stat().st_mode & 0o777 == 0o600
+
+
+def test_cli_without_exiftool(tmp_path, capsys, monkeypatch):
+    """ExifTool fehlt oder ist gesperrt (Smart App Control): Meldung statt Absturz, auch bei mehreren Dateien."""
+    from remmeta import cli
+    from remmeta.core import exiftool, tools
+
+    a, b, c = (jpeg(tmp_path / f"{n}.jpg") for n in "abc")
+    blocked = OSError(22, "gesperrt")
+    blocked.winerror = 4551
+    for error, word in ((tools.ToolNotFoundError("exiftool wurde nicht gefunden."), "exiftool"), (blocked, "Smart App Control")):
+        def fail(*_a, _e=error, **_k):
+            raise _e
+        monkeypatch.setattr(exiftool.ExifTool, "start", fail)
+        monkeypatch.setattr(exiftool, "_shared", None)
+        for argv in (["edit", str(a), str(b), "--datum", "2024-05-06 14:30"], ["transfer", str(a), str(b)],
+                     ["transfer", str(a), str(b), str(c)]):
+            assert cli.main(argv) == 2, argv
+            assert capsys.readouterr().err.count(word) == 1, argv
+
+
 def test_one_place_to_many(tmp_path):
     from remmeta.ui.api import Api
 
@@ -259,3 +297,15 @@ def test_cli(tmp_path, capsys):
     assert main(["transfer", str(p), str(q), str(jpeg(tmp_path / "c.jpg"))]) == 0
     assert raw(q)["ExifIFD:DateTimeOriginal"] == "2024:05:06 14:30:00"
     assert main(["edit", str(p), "--ort", "Rom"]) == 2 and main(["takeout", str(tmp_path / "fehlt")]) == 2
+
+
+def test_batch_reads_makernotes_after_other_mode(tmp_path, monkeypatch):
+    """Wurde die Quelle vorher unter „Datum und Ort ändern“ gelesen (ohne Herstellerdaten zu prüfen), muss die Prüfung
+    beim Übertragen auf viele Ziele nachgeholt werden."""
+    from remmeta.transfer import Batch, Job, plan as plan_module
+
+    monkeypatch.setattr(plan_module, "has_makernotes", lambda path, et: True)
+    src, dst = jpeg(tmp_path / "quelle.jpg", "-DateTimeOriginal=2024:05:06 14:30:00"), jpeg(tmp_path / "ziel.jpg")
+    batch = Batch()
+    batch.preview(src, Job("aendern", change=Change(shift=H)))
+    assert batch.plan(dst, Job("viele", source=src, preset="alles")).source.makernotes

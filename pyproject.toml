@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "remmeta"
-version = "0.1.1"
+version = "0.1.2"
 description = "Metadaten anzeigen, aus Dateien entfernen und übertragen (Windows, macOS, Linux)"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8.2", "ruff>=0.17"]
 
 [project.scripts]
 remmeta = "remmeta.cli:main"
@@ -41,7 +41,20 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "remmeta.i18n" = ["*.json"]
-"remmeta.ui" = ["static/*", "static/fonts/*"]
+"remmeta.ui" = ["static/*", "static/fonts/*", "icon/*"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "PLE"]  # nur echte Fehler, keine Stilfragen
+ignore = ["B905", "B007"]  # zip() ohne strict und unbenutzte Schleifenvariablen sind erlaubt
+
+[tool.ruff.lint.per-file-ignores]
+# Funktionen in der Schleife, die noch im selben Durchlauf aufgerufen werden
+"src/remmeta/i18n/__init__.py" = ["B023"]
+"src/remmeta/inspect/special/programs.py" = ["B023"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

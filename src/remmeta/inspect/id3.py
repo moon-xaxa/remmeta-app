@@ -103,7 +103,7 @@ def parse_id3v2(b, pos: int, limit: int) -> Id3Tag | None:
     """ID3v2-Tag ab ``pos`` (b"ID3"), sonst None."""
     if limit - pos < 10 or bytes(b[pos:pos + 3]) != b"ID3":
         return None
-    major, _rev, flags = b[pos + 3], b[pos + 4], b[pos + 5]
+    major, flags = b[pos + 3], b[pos + 5]
     sz = bytes(b[pos + 6:pos + 10])
     if major not in (2, 3, 4) or any(c & 0x80 for c in sz):
         return None

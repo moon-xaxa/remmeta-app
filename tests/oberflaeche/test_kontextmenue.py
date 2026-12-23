@@ -27,6 +27,7 @@ def test_registry_on_off():
         assert shellmenu.enabled(root)
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"{root}\Directory\shell\remmeta.clean") as k:
             assert winreg.QueryValueEx(k, "")[0] == "Mit remmeta bereinigen"
+            assert Path(winreg.QueryValueEx(k, "Icon")[0]).is_file()
         cmd = winreg.QueryValue(winreg.HKEY_CURRENT_USER, rf"{root}\*\shell\remmeta.inspect\command")
         assert " -P -m remmeta app --bereich anzeigen " in cmd and cmd.endswith('"%1"')
         shellmenu.disable(root)

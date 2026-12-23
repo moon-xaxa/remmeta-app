@@ -12,8 +12,7 @@ import pytest
 from PIL import Image, ImageCms
 
 from remmeta import cli
-from remmeta.core.pipeline import CLEAN, UNSUPPORTED, CleanOptions, clean_file
-from remmeta.handlers import icc
+from remmeta.core.pipeline import CLEAN, ERROR, UNSUPPORTED, CleanOptions, clean_file
 
 MARK = b"KANARIE_Erika_Mustermann"
 
@@ -106,6 +105,14 @@ def test_png_profile_name_and_data_after_image(tmp_path):
     size = struct.unpack_from(">I", data, at)[0]
     rest = data[:at] + _chunk(b"IDAT", data[at + 8:at + 8 + size] + MARK) + data[at + 12 + size:]
     assert MARK not in _clean(tmp_path / "rest.png", rest)
+
+
+def test_png_profile_is_unpacked_with_a_limit(tmp_path, monkeypatch):
+    data, path = _save("PNG"), tmp_path / "a.png"
+    path.write_bytes(data[:33] + _chunk(b"iCCP", b"p\0\0" + zlib.compress(_srgb())) + data[33:])
+    monkeypatch.setattr("remmeta.handlers.icc.MAX_PROFILE", 100)
+    rep = clean_file(path)
+    assert rep.status == ERROR and "zu groß" in rep.error and rep.output is None
 
 
 def test_gif_control_blocks(tmp_path):

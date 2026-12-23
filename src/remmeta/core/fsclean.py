@@ -5,11 +5,13 @@
 - Ausgabe wird per Stream frisch geschrieben (kein ``shutil.copy``: das nähme unter Windows ADS wie
   ``Zone.Identifier`` mit), erst unter verstecktem Namen, dann exklusiv umbenannt.
 - Schon vorhandene Kopien, die genau dem neuen Ergebnis entsprechen, werden erkannt (``existing_copy``).
+- macOS und Linux: Die Kopie bekommt die Zugriffsrechte des Originals (eine private Datei bleibt privat).
 - macOS: danach ``xattr -c``; Windows: Kontrolle, dass keine weiteren Datenströme (ADS) dranhängen.
 """
 
 from __future__ import annotations
 
+import contextlib
 import filecmp
 import itertools
 import os
@@ -115,7 +117,8 @@ def finalize(tmp: Path, want: Path, *, source: Path, fixed_time: bool = False) -
     want.parent.mkdir(parents=True, exist_ok=True)
     hidden = want.parent / f".{want.stem[:40]}.{secrets.token_hex(4)}.remmeta-tmp"
     try:
-        with open(tmp, "rb") as fi, open(hidden, "xb") as fo:
+        # bis zum Schluss nur für den Besitzer lesbar
+        with open(tmp, "rb") as fi, open(hidden, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as fo:
             shutil.copyfileobj(fi, fo, 1 << 20)
             fo.flush()
             os.fsync(fo.fileno())
@@ -134,6 +137,9 @@ def finalize(tmp: Path, want: Path, *, source: Path, fixed_time: bool = False) -
     finally:
         hidden.unlink(missing_ok=True)
     clear_xattrs(final)
+    if sys.platform != "win32":  # zuletzt: ohne Schreibrecht ginge ``xattr -c`` nicht mehr
+        with contextlib.suppress(OSError):  # Dateisystem ohne Zugriffsrechte (z. B. exFAT)
+            os.chmod(final, source.stat().st_mode & 0o777)
     return final
 
 

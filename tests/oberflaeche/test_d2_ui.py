@@ -8,12 +8,14 @@ from __future__ import annotations
 import base64
 import io
 import json
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 from PIL import Image
 
 from remmeta.ui.api import PREVIEW_LARGE, Api
-from remmeta.ui.window import build_html
+from remmeta.ui.window import _script_json, build_html
 
 
 def _jpeg_size(data_url: str) -> tuple[int, int]:
@@ -45,3 +47,29 @@ def test_page_structure() -> None:
         assert part in layout
     assert "Die Datei wird dabei weder verändert noch" not in html  # Erklärtext im Leerzustand entfällt
     assert "font-src data:" in html and 'url("data:font/ttf;base64,' in html
+
+
+def test_paths_cannot_break_the_page():
+    """Unter macOS und Linux dürfen Dateinamen ``<`` enthalten; im ``<script>``-Block darf davon nichts wirken."""
+    name = "/tmp/<!--<script>/</script>.jpg"
+    assert "<" not in _script_json([name]) and json.loads(_script_json([name])) == [name]
+
+
+def test_only_newest_transfer_plan_counts(tmp_path, monkeypatch):
+    """Kommt eine ältere Anfrage später fertig, darf „Übertragen“ nicht ihr Ziel beschreiben."""
+    import remmeta.transfer as transfer
+
+    api = Api()
+    api._lock = threading.RLock()  # die zweite Anfrage läuft hier im selben Thread
+    plans = []
+
+    def build(source, target, **_):
+        if target == "alt":  # währenddessen wählt der Nutzer ein anderes Ziel
+            api.transfer_plan("quelle", "neu")
+        plans.append(target)
+        return SimpleNamespace(target=target)
+
+    monkeypatch.setattr(transfer, "build_plan", build)
+    monkeypatch.setattr("remmeta.ui.api._plan_payload", lambda plan: {"rows": [], "hints": []})
+    api.transfer_plan("quelle", "alt")
+    assert plans == ["neu", "alt"] and api._tplan.target == "neu"

@@ -8,7 +8,7 @@
   const CHUNK = 20;
 
   const fresh = () => ({ files: [], ready: false, errors: {}, loading: "", reading: false, running: false, stop: false,
-    done: false, token: 0, error: "", folder: "", without: [], withoutCount: 0 });
+    done: false, token: 0, error: "", failed: false, folder: "", without: [], withoutCount: 0 });
   const M = {
     viele: Object.assign(fresh(), { params: { source: "", preset: "datum", clear_empty: false } }),
     aendern: Object.assign(fresh(), { how: "bleibt", where: "bleibt", sign: "+", days: "", hours: "", minutes: "", date: "",
@@ -84,14 +84,21 @@
     if (s.running || s.done) return;
     const token = ++s.token;
     const p = params(mode);
+    const hadError = s.failed;
+    if (hadError) Object.assign(s, { failed: false, error: "" });
     s.reading = true;
+    if (hadError) draw();  // die alte Meldung steht außerhalb der Liste
     let drawn = 0;
     const paths = s.files.map((f) => f.path);
     for (let i = 0; i === 0 || i < paths.length; i += CHUNK) {
       let res;
       try { res = JSON.parse(await (await api()).batch_preview(mode, paths.slice(i, i + CHUNK), p)); } catch (e) { res = { error: String(e) }; }
       if (token !== s.token) return;
-      if (res.error) { s.error = res.error; break; }
+      if (res.error) {  // die Meldung steht über der Liste: alles neu zeichnen
+        Object.assign(s, { error: res.error, failed: true, ready: false, reading: false });
+        draw();
+        return;
+      }
       s.ready = res.ready;
       s.errors = res.errors || {};
       res.rows.forEach((row, k) => { s.files[i + k].row = row; });
@@ -111,7 +118,7 @@
     const s = M[mode];
     clearTimeout(timer);
     s.token++;
-    const p = params(mode), transfer = mode === "viele";
+    const p = { ...params(mode) }, transfer = mode === "viele";  // Kopie: gilt für alle Dateien dieses Laufs
     const work = s.files.filter((f) => todo(f));
     if (!work.length) return;
     Object.assign(s, { running: true, stop: false, reading: false });
@@ -236,7 +243,7 @@
         : !n ? t("Nichts zu ändern.")
           : n === 1 ? t("1 Datei wird direkt verändert.") : t("{n} Dateien werden direkt verändert.", { n: fmtNum(n) });
     return h("div", { class: "tr-foot" }, h("p", { class: "tr-foot-text", role: "status", text }),
-      h("button", { class: "btn btn-strong", disabled: !s.ready || !n || s.reading, onclick: () => run(mode),
+      h("button", { class: "btn btn-strong", disabled: !s.ready || !n || s.reading || !!s.loading, onclick: () => run(mode),
         text: mode === "viele" ? t("Übertragen") : mode === "google" ? t("Eintragen") : t("Ändern") }));
   }
 

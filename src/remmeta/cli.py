@@ -1,5 +1,5 @@
-"""Kommandozeile: ``remmeta`` (App-Fenster), ``remmeta inspect``, ``remmeta transfer``, ``remmeta tools``,
-``remmeta clean``."""
+"""Kommandozeile: ``remmeta`` (App-Fenster) und die Befehle ``inspect``, ``clean``, ``transfer``, ``edit``, ``takeout``,
+``menu``, ``tools`` und ``app``."""
 
 from __future__ import annotations
 
@@ -38,6 +38,24 @@ def _save_failed(e: OSError) -> int:
     """Bericht nicht speicherbar (Ordner fehlt, schreibgeschützt …): Meldung statt Absturz."""
     print(f"{tr('Speichern fehlgeschlagen:')} {e}", file=sys.stderr)
     return 2
+
+
+def _blocked(e: Exception) -> bool:
+    return getattr(e, "winerror", None) == 4551
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Befehl ausführen; fehlt oder klemmt ExifTool (Smart App Control), gibt es eine Meldung statt eines Absturzes."""
+    from .core.exiftool import ExifToolError
+    from .core.tools import ToolNotFoundError
+
+    try:
+        return args.func(args)
+    except (OSError, ToolNotFoundError, ExifToolError) as e:
+        text = tr("ExifTool: Windows (Smart App Control) blockiert ein benötigtes Programm oder eine Bibliothek; "
+                  "die Datei selbst ist in Ordnung") if _blocked(e) else tr(str(e))
+        print(f"{tr('Fehler:')} {text}", file=sys.stderr)
+        return 2
 
 
 def _iter_files(paths: list[str]):
@@ -114,6 +132,7 @@ def _run_batch(args: argparse.Namespace, batch, job, paths: list) -> int:
     """Viele Dateien nacheinander ändern (oder mit ``--probe`` nur zeigen)."""
     import json
 
+    from .core.exiftool import ExifToolError
     from .i18n import tr_batch
     from .transfer import result_dict
 
@@ -125,7 +144,9 @@ def _run_batch(args: argparse.Namespace, batch, job, paths: list) -> int:
         else:
             try:
                 row = result_dict(*batch.run(p, job))
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, ExifToolError) as e:
+                if _blocked(e):
+                    raise  # träfe jede weitere Datei genauso: eine Meldung genügt
                 row = {"path": str(p), "name": p.name, "error": str(e), "hints": [], "status": "fail", "problems": [str(e)]}
         row = tr_batch({"rows": [row]})["rows"][0]
         rows.append(row)
@@ -431,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if not getattr(args, "func", None):
         return _cmd_app(ap.parse_args(["app"]))
-    return args.func(args)
+    return args.func(args) if args.func is _cmd_app else _run(args)
 
 
 if __name__ == "__main__":

@@ -9,21 +9,19 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..core.exiftool import ExifTool, shared
+from ..core.exiftool import ExifTool, ExifToolError, shared
 from .apply import TransferResult, apply_plan
 from .edit import Change, edit_plan, overview, parse_place, parse_shift, parse_when, takeout_plan
 from .fields import PRESETS
 from .plan import Side, TransferPlan, _hints, build_plan, read_side
 from .takeout import Sidecar
 
-MODES = ("viele", "aendern", "google")
-
 
 @dataclass(frozen=True)
 class Job:
     """Was mit jeder Datei geschehen soll."""
 
-    mode: str
+    mode: str  # viele, aendern, google
     source: Path | None = None  # viele
     preset: str = "datum"
     clear_empty: bool = False
@@ -63,15 +61,15 @@ def job(mode: str, params: dict) -> tuple[Job | None, dict[str, str]]:
 class Batch:
     et: ExifTool | None = None
     sidecars: dict[str, Sidecar] = field(default_factory=dict)  # Pfad → JSON-Datei (Google)
-    _cache: dict[str, tuple[int, int, Side]] = field(default_factory=dict)
+    _cache: dict[str, tuple[int, int, bool, Side]] = field(default_factory=dict)  # Zeit, Größe, Herstellerdaten geprüft?
 
     def _side(self, path: Path, *, makernotes: bool = False) -> Side:
         st = path.stat()
         old = self._cache.get(str(path))
-        if old and old[:2] == (st.st_mtime_ns, st.st_size):
-            return old[2]
+        if old and old[:2] == (st.st_mtime_ns, st.st_size) and (old[2] or not makernotes):
+            return old[3]
         side = read_side(path, self.et or shared(), check_makernotes=makernotes)
-        self._cache[str(path)] = (st.st_mtime_ns, st.st_size, side)
+        self._cache[str(path)] = (st.st_mtime_ns, st.st_size, makernotes, side)
         return side
 
     def plan(self, path: str | Path, j: Job, *, fresh: bool = False) -> TransferPlan:
@@ -100,7 +98,7 @@ class Batch:
             if j is None:  # noch keine gültige Eingabe: nur zeigen, was jetzt in der Datei steht
                 return overview(edit_plan(path, Change(file_times=False), et=self.et, side=self._side(Path(path).absolute())))
             return overview(self.plan(path, j))
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, ExifToolError) as e:
             return {"path": str(path), "name": Path(path).name, "error": str(e), "hints": []}
 
     def run(self, path: str | Path, j: Job) -> tuple[TransferPlan, TransferResult]:

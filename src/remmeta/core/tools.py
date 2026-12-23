@@ -1,10 +1,9 @@
 """Findet die externen Programme (ExifTool, ffmpeg, ffprobe, Siegfried).
 
 Suchreihenfolge:
-1. im PyInstaller-Bundle (``sys._MEIPASS/vendor/<plattform>/``),
-2. in ``vendor/<plattform>/`` neben ``src/``: im Projektordner (geladen von ``scripts/fetch_tools.py``) und im
-   gebauten Windows-Programm (``scripts/bauen/windows.py``),
-3. im PATH – nur bei der Entwicklung, nie in der gebauten App.
+1. in ``vendor/<plattform>/`` neben ``src/``: im Projektordner (geladen von ``scripts/fetch_tools.py``) und im
+   gebauten Programm (``scripts/bauen/``),
+2. im PATH – nur bei der Entwicklung, nie in der gebauten App.
 """
 
 from __future__ import annotations
@@ -40,7 +39,7 @@ class ToolNotFoundError(RuntimeError):
 class ToolCommand:
     name: str
     argv: tuple[str, ...]  # Programm (+ ggf. Interpreter), ohne Argumente
-    source: str  # "bundle", "vendor" oder "PATH"
+    source: str  # "vendor" oder "PATH"
 
     @property
     def path(self) -> Path:
@@ -57,22 +56,9 @@ def platform_tag() -> str:
     return f"linux-{arch}"
 
 
-def is_frozen() -> bool:
-    return bool(getattr(sys, "frozen", False)) and hasattr(sys, "_MEIPASS")
-
-
 def is_built() -> bool:
-    """Weitergegebenes Programm (nicht der Projektordner). Windows: ``scripts/bauen/windows.py`` legt die Datei an."""
-    return is_frozen() or (PROJECT_ROOT / "remmeta-build.json").is_file()
-
-
-def _vendor_dirs() -> list[tuple[str, Path]]:
-    tag = platform_tag()
-    dirs: list[tuple[str, Path]] = []
-    if is_frozen():
-        dirs.append(("bundle", Path(sys._MEIPASS) / "vendor" / tag))  # type: ignore[attr-defined]
-    dirs.append(("vendor", PROJECT_ROOT / "vendor" / tag))
-    return dirs
+    """Weitergegebenes Programm (nicht der Projektordner). Die Skripte in ``scripts/bauen/`` legen die Datei an."""
+    return (PROJECT_ROOT / "remmeta-build.json").is_file()
 
 
 def _argv_for(name: str, exe: Path) -> tuple[str, ...]:
@@ -97,10 +83,9 @@ def find(name: str) -> ToolCommand:
     rel, path_name = _LAYOUT[name]
     if sys.platform == "win32":
         rel += ".exe"
-    for source, base in _vendor_dirs():
-        exe = base / rel
-        if exe.is_file():
-            return ToolCommand(name, _argv_for(name, exe), source)
+    exe = PROJECT_ROOT / "vendor" / platform_tag() / rel
+    if exe.is_file():
+        return ToolCommand(name, _argv_for(name, exe), "vendor")
     if not is_built():
         found = shutil.which(path_name)
         if found:

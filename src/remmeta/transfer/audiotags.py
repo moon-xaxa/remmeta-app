@@ -17,6 +17,7 @@ Vorhandene Einträge bleiben; ein gewähltes Feld ersetzt alle Einträge mit dem
 from __future__ import annotations
 
 import os
+import shutil
 import struct
 from pathlib import Path
 
@@ -346,7 +347,7 @@ def _write_matroska(src: Path, tmp: Path, fields: dict[str, object]) -> None:
 
 
 def write_file(path: Path, kind: str, fields: dict[str, object]) -> None:
-    """Felder atomar in ``path`` schreiben; Erstell- und Änderungszeit bleiben."""
+    """Felder atomar in ``path`` schreiben; Erstell- und Änderungszeit sowie Zugriffsrechte bleiben."""
     times = filetimes.read(path)
     tmp = path.with_name(f".{path.name}.remmeta-tmp")
     tmp.unlink(missing_ok=True)  # Rest eines abgebrochenen Laufs (eigener Name)
@@ -357,6 +358,8 @@ def write_file(path: Path, kind: str, fields: dict[str, object]) -> None:
             new = update(path.read_bytes(), kind, fields)
             with open(tmp, "xb") as fh:
                 fh.write(new)
+        if os.name != "nt":
+            shutil.copymode(path, tmp)
         filetimes.set_times(tmp, created=times.created if filetimes.can_set_created() else None,
                             modified=times.modified)
         os.replace(tmp, path)

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,18 @@ def _folder(tmp_path: Path) -> Path:
     Image.linear_gradient("L").save(d / "Tag 1" / "b.jpg", comment=b"RMCANARY_B")
     shutil.copy(d / "a.png", d / "zwilling.png")  # gleicher Inhalt: trotzdem eine eigene Kopie
     return d
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Zugriffsrechte wie unter macOS und Linux gibt es hier nicht")
+@pytest.mark.parametrize("mode", [0o600, 0o644, 0o400])
+def test_copy_keeps_access_rights(tmp_path: Path, exiftool, mode: int) -> None:
+    """Eine private Datei darf als bereinigte Kopie nicht für andere lesbar werden."""
+    src = tmp_path / "a.png"
+    make_png(src, {"Author": "RMCANARY_A"})
+    src.chmod(mode)
+    [r] = clean_paths([src], CleanOptions())
+    assert r.status == CLEAN
+    assert Path(r.output).stat().st_mode & 0o777 == mode
 
 
 def _files(d: Path) -> set[str]:

@@ -22,7 +22,6 @@ from .ooxml import G_COMM, G_DOC, G_LINK, G_MACRO, G_REV, MAX_ITEMS, MAX_SHOW_TE
 
 G_VERS = "Office-Fassungen"
 KINDS = {"odt", "ods", "odp", "odg", "odf"}
-VERSION_ORIGIN = "OpenDocument: gespeicherte Version"
 
 
 class OdfDetails:
