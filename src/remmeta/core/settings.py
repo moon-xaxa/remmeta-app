@@ -1,6 +1,6 @@
-"""Einstellungen des Nutzers (Sprache, Darstellung) in einer kleinen JSON-Datei im Einstellungsordner des Systems.
+"""Einstellungen des Nutzers (Sprache, Darstellung, Sicherung vor dem Übertragen) in einer kleinen JSON-Datei im Einstellungsordner des Systems.
 
-Die Datei enthält nur diese beiden Werte, nie Dateinamen, Pfade oder den Verlauf. ``REMMETA_CONFIG_DIR`` legt einen
+Die Datei enthält nur diese drei Werte, nie Dateinamen, Pfade oder den Verlauf. ``REMMETA_CONFIG_DIR`` legt einen
 anderen Ordner fest (Tests, Mac-Build in ``~/remmeta``); ``REMMETA_LANG`` geht der gespeicherten Sprache vor.
 """
 
@@ -11,8 +11,8 @@ import os
 import sys
 from pathlib import Path
 
-DEFAULTS = {"language": "system", "theme": "system"}
-CHOICES = {"language": ("system", "de", "en"), "theme": ("system", "light", "dark")}
+DEFAULTS = {"language": "system", "theme": "system", "backup": "on"}
+CHOICES = {"language": ("system", "de", "en"), "theme": ("system", "light", "dark"), "backup": ("on", "off")}
 
 
 def path() -> Path:

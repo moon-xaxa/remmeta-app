@@ -14,9 +14,9 @@ from test_v6i import _vals
 from remmeta.inspect import inspect_path
 from remmeta.inspect.base import Options
 from remmeta.inspect.model import RISK_WARN
-from remmeta.inspect.special import model3d
+from remmeta.inspect.special import model3d_base, model3d_cad, model3d_mesh, model3d_scene
 
-G3, GP, GN, GM = model3d.G, model3d.G_PATHS, model3d.G_NAMES, model3d.G_MORE
+G3, GP, GN, GM = model3d_base.G, model3d_base.G_PATHS, model3d_base.G_NAMES, model3d_base.G_MORE
 O = Options(engines=False)
 
 
@@ -40,9 +40,9 @@ def test_stl_mtl_gltf_blend(tmp_path):
     assert _vals(r, G3, "Abmessungen") == ["10 × 20 × 5 (Einheit nicht gespeichert)"]
     assert _vals(r, G3, "Farben je Dreieck")
     # MTL: Optionen mit Wörtern vor dem Pfad, Leerzeichen im Pfad
-    assert model3d._mtl_path("-clamp on -blendu off -o 0 0 C:\\Meine Texturen\\holz alt.jpg") == \
+    assert model3d_mesh._mtl_path("-clamp on -blendu off -o 0 0 C:\\Meine Texturen\\holz alt.jpg") == \
         "C:\\Meine Texturen\\holz alt.jpg"
-    assert model3d._mtl_path("-type sphere  -bm 0.3 env.hdr") == "env.hdr"
+    assert model3d_mesh._mtl_path("-type sphere  -bm 0.3 env.hdr") == "env.hdr"
     # glTF 1.0 (Objekte statt Listen) und eigene Eigenschaften an Knoten (Blender „Custom Properties“)
     r = _run(tmp_path, "alt.gltf", json.dumps({"asset": {"version": "1.0"}, "images": {
         "i": {"uri": "file:///C:/Users/RMCANARY_USER/Mein%20Bild.png"}}}))
@@ -86,7 +86,7 @@ def test_fbx_61_and_node_limit(tmp_path):
     assert _vals(r, G3, "Erstellt am") == ["06.05.2009 07:08:09"]
     assert _vals(r, GN, "Objekte (1)") == ["RMCANARY_Altmodell"]
     # sehr viele Knoten: abbrechen, das Gelesene behalten
-    nodes, full = model3d._fbx_parse(F.fbx_binary(), 7400, limit_nodes=5)
+    nodes, full = model3d_scene._fbx_parse(F.fbx_binary(), 7400, limit_nodes=5)
     assert not full and nodes and nodes[0].name == "FBXHeaderExtension"
     # Text-FBX 6.1: „Property:“ mit vier Werten
     r = _run(tmp_path, "alt_text.fbx", '; FBX 6.1.0 project file\nObjects:  {\n\tModel: "Model::RMCANARY", "Mesh" {\n'
@@ -103,7 +103,7 @@ def _dxf_binary(pairs: list[tuple[int, object]]) -> bytes:
     out = b"AutoCAD Binary DXF\r\n\x1a\x00"
     for code, val in pairs:
         out += struct.pack("<h", code)
-        t = model3d._dxf_type(code)
+        t = model3d_cad._dxf_type(code)
         out += (str(val).encode("cp1252") + b"\x00") if t == "s" else struct.pack("<" + t, val)
     return out
 

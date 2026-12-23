@@ -21,6 +21,8 @@ MAX_SIZE = 256 * 1024 * 1024
 _BOMS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
 _CELL_KEEP = {"tags", "collapsed", "scrolled", "jupyter", "slideshow", "raw_mimetype", "format"}
 _NB_KEEP = {"kernelspec", "language_info"}
+_NB_UNREAD = ("Der Aufbau des Notebooks ließ sich nicht lesen: Zusatzangaben an den Zellen (z. B. Konto und "
+              "Ausführungszeit) wurden nicht geprüft und bleiben.")
 
 
 def _decode(data: bytes) -> tuple[bytes, str, str] | None:
@@ -40,9 +42,10 @@ def _notebook(text: str, res: HandlerResult) -> str:
     try:
         nb = json.loads(text)
         if not isinstance(nb["nbformat"], int) or not isinstance(nb["cells"], list):
-            return text
+            raise ValueError("kein Notebook")
         cells = [c for c in nb["cells"] if isinstance(c, dict)]
     except (ValueError, KeyError, TypeError, RecursionError):
+        res.warnings.append(_NB_UNREAD)
         return text
     changed = False
     meta = nb.get("metadata")
@@ -76,6 +79,13 @@ class TextHandler:
         decoded = _decode(data)
         if decoded is None:
             text = data.decode("cp1252", "replace")
+            # In Windows-1252 u. Ä. gibt es keine unsichtbaren Zeichen; in beschädigtem UTF-8/UTF-16 schon
+            if data.startswith(tuple(bom for bom, _ in _BOMS)) or \
+                    invisible.strip(data.decode("utf-8", "replace").replace("\ufffd", "?"))[1].counts:
+                res.warnings.append("Die Textkodierung ist beschädigt: Unsichtbare Zeichen ließen sich nicht entfernen, "
+                                    "der Text ist unverändert.")
+            if src.suffix.lower() == ".ipynb":
+                res.warnings.append(_NB_UNREAD)
         else:
             bom, enc, text = decoded
             new = _notebook(text, res) if src.suffix.lower() == ".ipynb" else text

@@ -6,7 +6,7 @@ import hashlib
 import math
 import statistics
 
-from ..base import Context, FileInput
+from ..base import Context, FileInput, pil_errors
 from ..model import AnalyzerResult
 
 GROUP = "Prüfsummen"
@@ -53,7 +53,7 @@ def image_phash(path) -> str | None:
             gray = im.convert("L").resize((_N, _N), Image.Resampling.LANCZOS)
             pixels = gray.get_flattened_data() if hasattr(gray, "get_flattened_data") else gray.getdata()
             return phash_of_pixels(list(pixels))
-    except Exception:
+    except pil_errors():  # Pillow kennt das Format nicht oder das Bild ist defekt: kein Ähnlichkeits-Hash
         return None
 
 

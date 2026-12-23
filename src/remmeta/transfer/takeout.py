@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..core.backup import original_of
+
 MAX_JSON = 4 * 1024 * 1024
 LIMIT = 46  # Zeichen vor „.json“, danach kürzt Google
 _EXTRA = "supplemental-metadata"
@@ -139,7 +141,7 @@ def scan(folder: str | Path) -> Scan:
         if p.suffix.lower() == ".json":
             if s := read(p):
                 sides[p] = s
-        elif p.suffix.lower() in MEDIA:
+        elif p.suffix.lower() in MEDIA and original_of(p) is None:  # Sicherungen aus einem früheren Lauf gehören nicht dazu
             media.append(p)
     for media, sides in by_dir.values():
         pairs, without = match(media, sides)

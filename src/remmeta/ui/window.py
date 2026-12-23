@@ -22,10 +22,13 @@ from .api import Api
 
 TITLE = "remmeta"
 ICONS = Path(__file__).with_name("icon")  # erzeugt von scripts/bauen/icon.py
+# Skripte der Seite in dieser Reihenfolge. APP_SCRIPTS bilden zusammen einen Block mit gemeinsamen Namen
+APP_SCRIPTS = ("app-grund.js", "app-dateien.js", "app-bericht.js", "app-vergleich.js", "app.js")
+AREA_SCRIPTS = ("viele.js", "transfer.js", "clean.js")
 
 
 def _boot_js() -> str:
-    """Einstellungen und englische Texte für die Seite (``app.js``, Abschnitt „Sprache und Darstellung“)."""
+    """Einstellungen und englische Texte für die Seite (``app-grund.js``, Abschnitt „Sprache“)."""
     data = settings.load() | {"lang": i18n.language(), "systemLang": i18n.system_language(),
                               "shellMenu": shellmenu.enabled(), "shellMenuSupported": shellmenu.supported()}
     return (f"window.__REMMETA_SETTINGS__ = {_script_json(data)};\n"
@@ -48,7 +51,9 @@ def build_html(extra_head: str = "", extra_js: str = "") -> str:
     # Mitgelieferte Schrift (Inter, OFL, fonts/OFL-Inter.txt) als data: einbetten: die Seite lädt keine Dateien nach
     css = re.sub(r'url\("(fonts/[\w.-]+\.ttf)"\)', lambda m: 'url("data:font/ttf;base64,' +
                  base64.b64encode((static / m.group(1)).read_bytes()).decode("ascii") + '")', css)
-    js = "\n".join((static / name).read_text(encoding="utf-8") for name in ("app.js", "viele.js", "transfer.js", "clean.js"))
+    app, areas = ("\n".join((static / name).read_text(encoding="utf-8") for name in names)
+                  for names in (APP_SCRIPTS, AREA_SCRIPTS))
+    js = f'(() => {{\n  "use strict";\n\n{app}}})();\n\n{areas}'
     # Erst die festen Platzhalter, zuletzt die Skripte: so werden Platzhalter-Texte in Dateipfaden (extra_js) nicht
     # ersetzt.
     icon = (ICONS / "remmeta.svg").read_text(encoding="utf-8").strip().replace("<svg ", '<svg aria-hidden="true" ', 1)
@@ -91,7 +96,7 @@ def apply_title_bar(window, theme: str) -> None:
         hwnd = ctypes.c_void_p(window.native.Handle.ToInt64())
         on = ctypes.c_int(int(is_dark(theme)))
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), 4)  # DWMWA_USE_IMMERSIVE_DARK_MODE
-    except Exception:  # noqa: BLE001 - nur Aussehen
+    except Exception:  # noqa: BLE001 - nur Aussehen; „native“ wirft je nach Zustand des Fensters auch .NET-Fehler
         pass
 
 
@@ -110,7 +115,7 @@ def _own_taskbar_entry() -> None:
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("moon-xaxa.remmeta")
-    except Exception:  # noqa: BLE001 - nur Aussehen
+    except (OSError, AttributeError):  # nur Aussehen
         pass
 
 
@@ -192,7 +197,7 @@ def run(paths: list[str] | None = None, *, debug: bool = False, selftest: str | 
         from ..core.exiftool import shared
 
         shared().close()
-    except Exception:
+    except (OSError, ValueError, RuntimeError):  # beim Beenden: der Prozess endet ohnehin mit dem Programm
         pass
     if selftest:
         print(json.dumps(api._selftest, ensure_ascii=False))

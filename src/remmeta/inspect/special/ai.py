@@ -10,6 +10,7 @@ import struct
 import zlib
 
 from .. import formats
+from ...core.exiftool import ExifToolError
 from ..base import Context, FileInput
 from ..model import RISK_INFO, RISK_WARN, AnalyzerResult
 from ..sensitive import CAT_PATH, CAT_PERSON, CAT_PROMPT, CAT_SOFTWARE, CAT_TEXT
@@ -244,7 +245,11 @@ class AiMarkers:
             v = t.get(tag)
             if v:
                 r.add(g, label, _text(v), key=f"JSON:{tag}", risk=RISK_WARN, cat=CAT_PERSON)
-        signer = self._signer(f, ctx)
+        try:
+            signer = self._signer(f, ctx)
+        except ExifToolError as e:
+            signer = []
+            r.add(g, "Signiert von", f"nicht feststellbar ({e})"[:300])
         if signer:
             r.add(g, "Signiert von", ", ".join(signer), risk=RISK_INFO,
                   note="aus dem Zertifikat; meist der Hersteller des Programms oder Geräts")
@@ -261,11 +266,8 @@ class AiMarkers:
             return []
         outdir = ctx.new_temp_path("c2pa")
         outdir.mkdir()
-        try:
-            ctx.exiftool.execute("-b", "-W", str(outdir / "%t%-c.bin"), "-CBOR:Item0", "-CBOR:Item1*",
-                                 str(f.path.absolute()))
-        except Exception:
-            return []
+        ctx.exiftool.execute("-b", "-W", str(outdir / "%t%-c.bin"), "-CBOR:Item0", "-CBOR:Item1*",
+                             str(f.path.absolute()))
         names: list[str] = []
         for p in sorted(outdir.iterdir()):
             for n in _der_names(p.read_bytes()[:256 * 1024]):

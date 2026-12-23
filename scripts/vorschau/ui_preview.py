@@ -10,7 +10,7 @@ Beispieldaten aus ``scripts/vorschau/ui_preview_data.json`` liefert (erfunden, s
 Zustand über ``?z=…``: aendern, google, viele-ziele, leer, liste (Standard), viele, ohne, archiv, unbekannt, fehler, laden, hex,
 uebertragen-leer, uebertragen-laden, uebertragen, uebertragen-ergebnis, uebertragen-fehler,
 bereinigen-leer, bereinigen, bereinigen-ergebnis, bereinigen-vergleich. Dazu ``&sprache=en`` und ``&thema=dark``
-(oder ``light``); beides lässt sich auch in den Einstellungen der Seite umschalten (hier nichts gespeichert; die
+(oder ``light``) und ``&sicherung=off``; alles lässt sich auch in den Einstellungen der Seite umschalten (hier nichts gespeichert; die
 erfundenen Berichte von „Bereinigen“ bleiben deutsch).
 
 **Mit echten Dateien** (TB1d3): ``python scripts/vorschau/ui_preview.py --echt AUSGABEORDNER`` reicht die Aufrufe an die echte
@@ -55,7 +55,8 @@ MOCK = r"""
 (() => {
   const query = new URLSearchParams(location.search);
   const S = window.__REMMETA_SETTINGS__;
-  Object.assign(S, { language: query.get("sprache") || "de", theme: query.get("thema") || "system" });
+  Object.assign(S, { language: query.get("sprache") || "de", theme: query.get("thema") || "system",
+    backup: query.get("sicherung") || "on" });
   S.lang = S.language;
   const D = window.__PREVIEW__;
   const teil = (name) => new Proxy({}, { get: (_, k) => (S.lang === "en" ? window.__PREVIEW_EN__ : D)[name][k] });
@@ -63,6 +64,7 @@ MOCK = r"""
   const z = query.get("z") || "liste";
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const never = () => new Promise(() => {});
+  const saved = (p) => p.replace(/(\.\w+)$/, "_remmeta-backup$1");
   const clone = (x) => JSON.parse(JSON.stringify(x));
   // Bereinigen: erfundene Dateien und Berichte (wie src/remmeta/ui/api.py clean_list/clean_one)
   const B = "C:\\Users\\Beispiel\\Bilder\\";
@@ -100,7 +102,7 @@ MOCK = r"""
   const BA = [["IMG_3001.jpg", "11.07.2024 09:11:00", "11.07.2024 15:11:00", "", "47.1371, 19.5754"],
     ["IMG_3002.jpg", "12.07.2024 09:12:00", "12.07.2024 15:12:00", "52.52, 13.405", "47.1371, 19.5754"],
     ["IMG_3003.jpg", "", null, "", "47.1371, 19.5754"]].map(([name, d0, d1, o0, o1], i) => ({ path: B + name, name, label: "JPEG-Bild", error: "",
-    hints: i === 1 ? ["Der Ortsname in der Datei bleibt und passt vielleicht nicht mehr: Berlin"] : [], date_now: d0, place_now: o0, file_now: "22.12.2026 10:00:00",
+    hints: i === 1 ? ["Der Ortsname in der Datei bleibt und passt vielleicht nicht mehr: Budapest"] : [], date_now: d0, place_now: o0, file_now: "22.12.2026 10:00:00",
     date: cell(d0, d1, d1 ? "" : "kein Aufnahmedatum in der Datei"), place: cell(o0, o1), description: null, todo: d1 ? 2 : 1, todo_fs: d1 ? 2 : 0 }));
   window.pywebview = { api: {
     clean_list: async () => ({ files: clone(CL).map((f) => Object.assign(f, S.lang === "en" ? {
@@ -121,7 +123,7 @@ MOCK = r"""
     settings_set: async (c) => {
       Object.assign(S, c);
       if (c.language) S.lang = c.language === "system" ? S.systemLang : c.language;
-      return { language: S.language, theme: S.theme, lang: S.lang };
+      return { language: S.language, theme: S.theme, backup: S.backup, lang: S.lang };
     },
     clean_translated: async () => ({ labels: {}, reports: "[]" }),
     transfer_translated: async () => JSON.stringify(clone(Object.assign({}, T.plan, T.result))),
@@ -149,24 +151,27 @@ MOCK = r"""
       return JSON.stringify(clone(T.plan));
     },
     // Viele Dateien (transfer/batch.py): erfundene Zeilen; Eingaben ändern nur, ob „bereit“ gemeldet wird
-    batch_add: async (paths) => ({ files: paths.map((p) => ({ path: p, name: p.split("\\").pop(), label: "JPEG-Bild", writable: true })), skipped: 0 }),
-    batch_scan: async (p) => ({ files: BA.map((x) => ({ path: x.path, name: x.name, label: "JPEG-Bild", writable: true })), folder: p, skipped: 0,
+    batch_add: async (paths) => ({ files: paths.map((p) => ({ path: p, name: p.split("\\").pop(), label: "JPEG-Bild", writable: true, size: 3481233 })), skipped: 0, backups: 0 }),
+    batch_scan: async (p) => ({ files: BA.map((x) => ({ path: x.path, name: x.name, label: "JPEG-Bild", writable: true, size: 3481233 })), folder: p, skipped: 0,
       without: ["Collage.jpg"], without_count: 1 }),
     batch_preview: async (mode, paths, p) => {
       const ready = mode !== "aendern" || !!(p.shift || p.date || p.place);
       return JSON.stringify({ ready, errors: {}, rows: paths.map((x, i) => Object.assign({}, BA[i % BA.length], { path: x, name: x.split("\\").pop() },
         ready ? {} : { date: null, place: null, todo: 0, todo_fs: 0 })) });
     },
-    batch_apply: async (mode, path) => { await sleep(150); return JSON.stringify(Object.assign({}, BA.find((x) => x.path === path) || BA[0], { status: "ok", problems: [], notes: [] })); },
+    batch_apply: async (mode, path, p) => { await sleep(150); return JSON.stringify(Object.assign({}, BA.find((x) => x.path === path) || BA[0], { status: "ok", problems: [], notes: [], backup: p.backup ? saved(path) : "" })); },
     pick_dir: async () => B + "Takeout",
     clean_reveal: async () => true,
+    transfer_reveal: async () => true,
     shell_menu: async (on) => ({ on }),
     transfer_fs_mode: async (key, mode) => Object.assign(clone(T.plan.rows.find((r) => r.key === key)), { fs_mode: mode }),
-    transfer_apply: async () => {
+    transfer_apply: async (sel) => {
       await sleep(400);
       if (z === "uebertragen-fehler")
         return JSON.stringify({ error: "PermissionError: [Errno 13] Permission denied: 'C:\\Users\\Beispiel\\Videos\\IMG_4711 klein.mp4'" });
-      return JSON.stringify(clone(T.result));
+      const out = clone(T.result);
+      out.result.backup = sel.backup ? saved(Object.keys(T.info)[1]) : "";
+      return JSON.stringify(out);
     },
   }};
 
@@ -244,7 +249,7 @@ ECHT_ERLAUBT = {"version", "expand", "inspect", "forget", "hexdump", "transfer_i
                 "transfer_plan", "transfer_fs_mode", "transfer_apply", "clean_list", "clean_one", "clean_previews",
                 "clean_reset", "clean_pick_out", "selftest_done", "pick_files", "pick_folder", "pick_one",
                 "preview_large", "clean_preview_large", "settings_set", "batch_add", "batch_scan", "batch_preview", "batch_apply", "pick_dir",
-                "clean_reveal", "shell_menu", "clean_translated", "transfer_translated"}
+                "clean_reveal", "transfer_reveal", "shell_menu", "clean_translated", "transfer_translated"}
 
 
 def entwurf_teile(css_paths: list[Path] | None) -> tuple[str, str]:
@@ -297,6 +302,7 @@ def echt_api(out: Path):
     api.clean_pick_out = lambda: str(out)  # kein Dialog: immer der Ausgabeordner
     api.pick_files = lambda: expand_paths(_dialog("files"))
     api.pick_folder = lambda: expand_paths(_dialog("folder"))
+    api.pick_dir = lambda: next(iter(_dialog("folder")), None)
     api.pick_one = lambda: next(iter(_dialog("one")), None)
     return api
 

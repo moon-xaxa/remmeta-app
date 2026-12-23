@@ -19,6 +19,7 @@ from typing import Any
 
 from .. import __version__, i18n
 from ..core import settings, shellmenu
+from ..core.backup import without_backups
 from ..core.reveal import reveal
 from ..i18n import tr, tr_batch, tr_clean, tr_plan, tr_report, tr_row
 from ..inspect import Options, Report, inspect_path
@@ -48,24 +49,29 @@ def report_payload(report: Report) -> dict[str, Any]:
     return node(report)
 
 
-def expand_paths(paths: list[str], limit: int = MAX_FILES) -> dict[str, Any]:
-    """Ordner rekursiv auflösen. Gibt Dateien (sortiert, ohne Doppelte) und die Zahl ausgelassener zurück."""
+def expand_paths(paths: list[str], limit: int = MAX_FILES, *, backups: bool = True) -> dict[str, Any]:
+    """Ordner rekursiv auflösen. Gibt Dateien (sortiert, ohne Doppelte) und die Zahl ausgelassener zurück. ``backups=False``:
+    ohne Sicherungen aus einem früheren Übertragen; ihre Zahl steht dann in ``backups``."""
     files: list[str] = []
     seen: set[str] = set()
     skipped = 0
+    found: list[Path] = []
     for raw in paths:
         p = Path(raw)
-        found = sorted(x for x in p.rglob("*") if x.is_file()) if p.is_dir() else [p] if p.is_file() else []
-        for x in found:
-            key = os.path.normcase(str(x.absolute()))
-            if key in seen:
-                continue
-            if len(files) >= limit:
-                skipped += 1
-                continue
-            seen.add(key)
-            files.append(str(x.absolute()))
-    return {"files": files, "skipped": skipped}
+        found += sorted(x for x in p.rglob("*") if x.is_file()) if p.is_dir() else [p] if p.is_file() else []
+    left_out = 0
+    if not backups:
+        found, left_out = without_backups(found, map(Path, paths))
+    for x in found:
+        key = os.path.normcase(str(x.absolute()))
+        if key in seen:
+            continue
+        if len(files) >= limit:
+            skipped += 1
+            continue
+        seen.add(key)
+        files.append(str(x.absolute()))
+    return {"files": files, "skipped": skipped} | ({} if backups else {"backups": left_out})
 
 
 def _large_preview(path: Path) -> str:
@@ -94,6 +100,7 @@ class Api:
         self._tplan = None  # Feldliste des Bereichs „Übertragen“ (transfer.plan.TransferPlan)
         self._tresult: dict[str, Any] | None = None  # Ergebnis des letzten Übertragens (deutsch, für Sprachwechsel)
         self._batch = Batch()  # „Übertragen“ mit vielen Dateien
+        self._backups: set[str] = set()  # in dieser Sitzung angelegte Sicherungen
         self._creports: list = []  # Berichte des Bereichs „Bereinigen“ (core.report.CleanReport)
 
     # --- Einstellungen ---------------------------------------------------------------------------------------
@@ -134,6 +141,10 @@ class Api:
     def clean_reveal(self, output: str) -> bool:
         """Eine in diesem Durchlauf angelegte Kopie im Dateimanager zeigen (kein beliebiger Pfad)."""
         return any(r.output == output for r in self._creports if r.output) and reveal(output)
+
+    def transfer_reveal(self, backup: str) -> bool:
+        """Eine in dieser Sitzung angelegte Sicherung im Dateimanager zeigen (kein beliebiger Pfad)."""
+        return backup in self._backups and reveal(backup)
 
     def clean_translated(self, paths: list[str]) -> dict[str, Any]:
         """Nach einem Sprachwechsel: Berichte und Typbezeichnungen des Bereichs „Bereinigen“ in der neuen Sprache."""
@@ -334,7 +345,8 @@ class Api:
         return tr_row(row.to_dict()) if row else {"error": tr("Feld unbekannt")}
 
     def transfer_apply(self, selection: dict) -> str:
-        """Schreibt die gewählten Felder ins Ziel (direkt, atomar) und liefert das nachgeprüfte Ergebnis."""
+        """Schreibt die gewählten Felder ins Ziel (direkt, atomar) und liefert das nachgeprüfte Ergebnis. ``backup`` in der
+        Auswahl: vorher sichern? Fehlt die Angabe, gilt die gespeicherte Einstellung."""
         from ..transfer import apply_plan
 
         plan = getattr(self, "_tplan", None)
@@ -349,31 +361,36 @@ class Api:
                 a.selected = r.selected and a.target not in off
         try:
             with self._lock:
-                res = apply_plan(plan)
+                res = apply_plan(plan, backup=_wants_backup(selection))
         except Exception as e:
             return json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False)
+        if res.backup:
+            self._backups.add(str(res.backup))
         self._tplan = None  # Ziel hat sich geändert: für einen neuen Versuch neu einlesen
         self._tresult = _plan_payload(plan) | {
             "result": {"message": res.message, "errors": res.errors, "warnings": res.warnings, "notes": res.notes,
-                       "ok": res.ok, "partial": res.partial, "failed": res.failed, "exit": res.exit_code}}
+                       "ok": res.ok, "partial": res.partial, "failed": res.failed, "exit": res.exit_code,
+                       "backup": str(res.backup) if res.backup else ""}}
         return self.transfer_translated()
 
     # Viele Dateien: eine Quelle auf viele Ziele, Datum/Ort ändern, Google-Fotos-Export (transfer/batch.py)
 
     def batch_add(self, paths: list[str]) -> dict[str, Any]:
-        """Dateien (Ordner rekursiv) mit Typ; ``writable``: kann Metadaten aufnehmen. Ändert nichts."""
+        """Dateien (Ordner rekursiv, ohne frühere Sicherungen) mit Typ und Größe; ``writable``: kann Metadaten aufnehmen.
+        Ändert nichts."""
         from ..core.detect import detect
         from ..transfer.fields import zielart
 
-        found = expand_paths([str(p) for p in paths or []])
+        found = expand_paths([str(p) for p in paths or []], backups=False)
         files = []
         for p in found["files"]:
             try:
                 kind = detect(Path(p))
-                files.append({"path": p, "name": Path(p).name, "label": tr(kind.label), "writable": zielart(kind.kind) is not None})
+                files.append({"path": p, "name": Path(p).name, "label": tr(kind.label), "writable": zielart(kind.kind) is not None,
+                              "size": Path(p).stat().st_size})
             except OSError as e:
                 files.append({"path": p, "name": Path(p).name, "label": f"{tr('nicht lesbar')} ({e.strerror or e})", "writable": False})
-        return {"files": files, "skipped": found["skipped"]}
+        return {"files": files, "skipped": found["skipped"], "backups": found["backups"]}
 
     def batch_scan(self, folder: str) -> dict[str, Any]:
         """Google-Fotos-Export: Fotos und Videos mit ihren JSON-Dateien zuordnen. Ändert nichts."""
@@ -404,15 +421,17 @@ class Api:
         return json.dumps(tr_batch({"ready": j is not None, "errors": errors, "rows": rows}), ensure_ascii=False, default=str)
 
     def batch_apply(self, mode: str, path: str, params: dict) -> str:
-        """Eine Datei ändern (direkt, atomar) und nachprüfen (JSON-Text)."""
+        """Eine Datei ändern (direkt, atomar) und nachprüfen (JSON-Text). ``backup`` in ``params`` wie bei ``transfer_apply``."""
         from ..transfer import job, result_dict
 
         try:
-            j, errors = job(mode, params or {})
+            j, errors = job(mode, (params or {}) | {"backup": _wants_backup(params)})
             if j is None:
                 return json.dumps({"error": tr(next(iter(errors.values()), "Nichts ausgewählt."))}, ensure_ascii=False)
             with self._lock:
                 row = result_dict(*self._batch.run(path, j))
+            if row.get("backup"):
+                self._backups.add(row["backup"])
         except Exception as e:
             return json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False)
         return json.dumps(tr_batch({"rows": [row]})["rows"][0], ensure_ascii=False, default=str)
@@ -518,6 +537,12 @@ class Api:
         if not isinstance(url, str) or not url.startswith(("https://", "http://")) or any(c in url for c in "\r\n "):
             return False
         return webbrowser.open(url)
+
+
+def _wants_backup(given: dict | None) -> bool:
+    """Die Oberfläche schickt mit, was beim Start des Vorgangs galt; sonst zählt die gespeicherte Einstellung."""
+    want = (given or {}).get("backup")
+    return want if isinstance(want, bool) else settings.load()["backup"] == "on"
 
 
 def _plan_payload(plan) -> dict[str, Any]:

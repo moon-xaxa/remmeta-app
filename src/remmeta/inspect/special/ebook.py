@@ -30,7 +30,7 @@ from .. import fmt
 from ..base import Context, FileInput, ZIP_ERRORS
 from ..model import RISK_INFO, RISK_WARN, AnalyzerResult
 from ..sensitive import CAT_HIDDEN, CAT_LINK_ID, CAT_PERSON, CAT_SOFTWARE, CAT_TEXT, CAT_TIME
-from .docutil import EMAIL_RE, attr, local, parse_xml, text_of
+from .docutil import EMAIL_RE, PartsZip, attr, local, parse_xml, text_of
 
 G_EPUB = "E-Book"
 G_TECH = "E-Book: Aufbau"
@@ -95,17 +95,8 @@ _META_GEN = re.compile(rb"<meta\s[^>]*name=[\"'](?:generator|Generator)[\"'][^>]
 _META_GEN2 = re.compile(rb"<meta\s[^>]*content=[\"']([^\"']{1,200})[\"'][^>]*name=[\"']generator[\"']", re.I)
 
 
-def _read(zf: zipfile.ZipFile, name: str, cap: int = MAX_PART) -> bytes | None:
-    try:
-        zi = zf.getinfo(name)
-    except KeyError:
-        return None
-    if zi.file_size > cap or zi.flag_bits & 1:
-        return None
-    try:
-        return zf.read(zi)
-    except ZIP_ERRORS:
-        return None
+def _read(zf: PartsZip, name: str, cap: int = MAX_PART) -> bytes | None:
+    return zf.part(name, cap) or None
 
 
 def _find(names: list[str], lower: str) -> str | None:
@@ -237,6 +228,7 @@ def _lcp(r: AnalyzerResult, raw: bytes) -> None:
     try:
         lic = json.loads(raw)
     except ValueError:
+        r.unread(G_BUY, ["license.lcpl"])
         return
     if not isinstance(lic, dict):
         return
@@ -292,15 +284,16 @@ class EpubDetails:
     def analyze(self, f: FileInput, ctx: Context) -> AnalyzerResult:
         r = AnalyzerResult()
         try:
-            zf = zipfile.ZipFile(f.path)
+            zf = PartsZip(f.path)
         except ZIP_ERRORS as e:
             r.add(G_EPUB, "Hinweis", f"nicht lesbar: {e}")
             return r
         with zf:
             self._epub(r, zf)
+            zf.report(r, G_EPUB)
         return r
 
-    def _epub(self, r: AnalyzerResult, zf: zipfile.ZipFile) -> None:
+    def _epub(self, r: AnalyzerResult, zf: PartsZip) -> None:
         infos = zf.infolist()
         names = [zi.filename for zi in infos]
         gens: list[str] = []

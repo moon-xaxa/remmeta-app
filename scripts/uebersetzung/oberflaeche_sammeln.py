@@ -15,7 +15,7 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "remmeta"
 STATIC = SRC / "ui" / "static"
 LIT = r'"(?:[^"\\]|\\.)*"(?:\s*\+\s*"(?:[^"\\]|\\.)*")*'
 # Texte, die als Konstanten gespeichert und erst beim Anzeigen mit t(variable) übersetzt werden
-CONSTANTS = [("app.js", r"const ERRORS = \[(.*?)\n  \];"), ("app.js", r"const HEX_INFO = \[(.*?)\n  \];"),
+CONSTANTS = [("app-grund.js", r"const ERRORS = \[(.*?)\n  \];"), ("app-bericht.js", r"const HEX_INFO = \[(.*?)\n  \];"),
              ("clean.js", r"const STATUS = \{(.*?)\n  \};")]
 
 
@@ -47,7 +47,7 @@ def used() -> list[str]:
     page = _Page()
     page.feed((STATIC / "index.html").read_text(encoding="utf-8"))
     out = [re.sub(r"\s+", " ", x).strip() for x in page.texts]
-    js = {n: (STATIC / n).read_text(encoding="utf-8") for n in ("app.js", "clean.js", "transfer.js", "viele.js")}
+    js = {p.name: p.read_text(encoding="utf-8") for p in sorted(STATIC.glob("*.js"))}
     for text in js.values():
         out += [_join(m) for m in re.findall(r"\bt\(\s*(" + LIT + ")", text)]
         for m in re.findall(r"noteAction\(.*\);|noteDone\(f, \"[^\"]*\"\)", text):

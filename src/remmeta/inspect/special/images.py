@@ -8,7 +8,7 @@ import warnings
 from pathlib import Path
 
 from .. import fmt
-from ..base import Context, FileInput
+from ..base import Context, FileInput, pil_errors
 from ..model import RISK_INFO, RISK_WARN, AnalyzerResult, EmbeddedItem
 
 PREVIEW_BOX = 360
@@ -61,7 +61,7 @@ def make_preview(path: Path, box: int = PREVIEW_BOX) -> str:
                     im = im.convert("RGB")
                 buf = io.BytesIO()
                 im.save(buf, "JPEG", quality=82)
-    except Exception:  # unbekanntes/defektes Format, zu groß (Dekompressionsbombe) …
+    except pil_errors():  # Format unbekannt, defekt oder zu groß: dann eben ohne Vorschaubild
         return ""
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
@@ -106,7 +106,7 @@ def _fingerprint(path: Path, trim: bool) -> tuple[int, int, list[int]] | None:
                 small = gray.resize((_FP, _FP), Image.Resampling.BOX)
                 pixels = small.get_flattened_data() if hasattr(small, "get_flattened_data") else small.getdata()
                 return w, h, list(pixels)
-    except Exception:
+    except pil_errors():  # ohne Fingerabdruck entfällt nur der Vergleich von Vorschau- und Hauptbild
         return None
 
 

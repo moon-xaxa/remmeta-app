@@ -84,3 +84,20 @@ def test_notebook(tmp_path, exiftool):
     assert rep.status == CLEAN and "RMCANARY" not in out
     assert json.loads(out)["cells"][0]["metadata"] == {"tags": ["a"]} and json.loads(out)["cells"][0]["source"] == ["print('ä')"]
     assert clean_file(src, et=exiftool).status == SKIPPED
+
+
+@pytest.mark.parametrize("name, data", [
+    ("a.txt", "Hal\u00adlo Welt, ".encode() + b"sch\xf6n"),  # gemischte Kodierung, unsichtbares Trennzeichen
+    ("b.txt", "Hal\u200blo".encode("utf-16") + b"x"),  # halbes Zeichen am Ende
+    ("c.ipynb", b'{"cells": [{"metadata": {"executionInfo": {"user": "RMCANARY"}}}'),  # abgeschnitten
+    ("d.ipynb", b'{"nbformat": 3, "worksheets": [{"cells": [{"metadata": {"user": "RMCANARY"}}]}]}'),  # alter Aufbau
+])
+def test_unchecked_is_never_clean(tmp_path, exiftool, name, data):
+    (tmp_path / name).write_bytes(data)
+    rep = clean_file(tmp_path / name, et=exiftool)
+    assert rep.status == HINTS and any("beschädigt" in w or "nicht geprüft" in w for w in rep.warnings)
+
+
+def test_windows_1252_has_no_hint(tmp_path, exiftool):
+    (tmp_path / "a.txt").write_bytes("Grüße aus Győr".encode("cp1250"))
+    assert clean_file(tmp_path / "a.txt", et=exiftool).status == CLEAN

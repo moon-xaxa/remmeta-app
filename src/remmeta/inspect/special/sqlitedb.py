@@ -413,7 +413,7 @@ def _sql_part(r: AnalyzerResult, f: FileInput, ctx: Context, wal: Path | None, e
             try:
                 seq = {str(n): int(v) for n, v in con.execute("SELECT name, seq FROM sqlite_sequence")}
             except (sqlite3.Error, ValueError, TypeError):
-                pass
+                r.unread(G_TAB, ["sqlite_sequence"])
         _android(r, con, names)
         if app:
             _ranges(r, con, app)
@@ -436,6 +436,7 @@ def _android(r: AnalyzerResult, con: sqlite3.Connection, names: set[str]) -> Non
     try:
         row = con.execute("SELECT locale FROM android_metadata LIMIT 1").fetchone()
     except sqlite3.Error:
+        r.unread(G_DB, ["android_metadata"])
         return
     if row and row[0]:
         r.add(G_DB, "Gebietsschema (Android)", str(row[0]), risk=RISK_INFO,
@@ -448,7 +449,7 @@ def _ranges(r: AnalyzerResult, con: sqlite3.Connection, app: str) -> None:
             continue
         try:
             lo, hi, n = con.execute(sql).fetchone()
-        except sqlite3.Error:
+        except sqlite3.Error:  # diese Fassung des Programms hat andere Spalten; die Tabelle steht trotzdem in der Liste
             continue
         if not n:
             continue
@@ -464,7 +465,7 @@ def _tables(r: AnalyzerResult, con: sqlite3.Connection, tables: list[tuple[str, 
         cols: list[str] = []
         try:
             cols = [str(c[1]) for c in con.execute(f"PRAGMA table_info({_q(name)})")]
-        except sqlite3.Error:
+        except sqlite3.Error:  # ohne Spaltennamen; „Zeilen nicht zählbar“ steht gleich dabei
             pass
         virtual = sql.upper().startswith("CREATE VIRTUAL")
         rowid = not virtual and "WITHOUT ROWID" not in sql.upper()
@@ -475,7 +476,7 @@ def _tables(r: AnalyzerResult, con: sqlite3.Connection, tables: list[tuple[str, 
                 count, top = con.execute(f"SELECT count(*), max(rowid) FROM {_q(name)}").fetchone()
             else:
                 count = con.execute(f"SELECT count(*) FROM {_q(name)}").fetchone()[0]
-        except sqlite3.Error:
+        except sqlite3.Error:  # wird unten „Zeilen nicht zählbar“
             pass
         parts = [f"{count} Datenzeilen" if count is not None else "Zeilen nicht zählbar"]
         if virtual:
@@ -502,6 +503,7 @@ def _content(r: AnalyzerResult, con: sqlite3.Connection, tables: list[tuple[str,
     users: dict[str, str] = {}
     domains: dict[str, int] = {}
     blobs = 0
+    broken: list[str] = []
     lim = ctx.options.limits
     for name, sql in tables[:MAX_TABLES]:
         if sql.upper().startswith("CREATE VIRTUAL"):
@@ -510,7 +512,9 @@ def _content(r: AnalyzerResult, con: sqlite3.Connection, tables: list[tuple[str,
             cur = con.execute(f"SELECT * FROM {_q(name)} LIMIT {MAX_SAMPLE_ROWS}")
             cols = [d[0] for d in cur.description or []]
             rows = cur.fetchall()
-        except sqlite3.Error:
+        except sqlite3.Error as e:
+            if "interrupted" not in str(e):  # Zeitlimit: meldet der Aufrufer
+                broken.append(name)
             continue
         for i, row in enumerate(rows):
             for col, v in zip(cols, row, strict=False):
@@ -533,6 +537,7 @@ def _content(r: AnalyzerResult, con: sqlite3.Connection, tables: list[tuple[str,
                     r.children.append(EmbeddedItem(f"{name}.{col} (Zeile {i + 1}).{ext}", "SQLite-BLOB", len(v),
                                                    path=dst))
                     blobs += 1
+    r.unread(G_CONTENT, broken)
     for mail, table in list(emails.items())[:20]:
         r.add(G_CONTENT, "E-Mail-Adresse", mail, risk=RISK_WARN, cat=CAT_PERSON, note=f"in Tabelle {table}")
     if len(emails) > 20:

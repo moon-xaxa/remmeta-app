@@ -10,12 +10,12 @@ and device. remmeta shows this and creates clean copies. Everything runs on your
 | Clean | Transfer |
 |---|---|
 | ![Cleaned files](bilder/bereinigen-en.png) | ![Transferring the capture date](bilder/uebertragen-en.png) |
-| Creates a copy without personal metadata. The original stays unchanged. | Copies date, location and device to other files, or changes them by hand. This edits the chosen files directly. |
+| Creates a copy without personal metadata. The original stays unchanged. | Copies date, location and device to other files, or changes them by hand. This edits the chosen files directly; a backup is saved next to them first. |
 
 ## What you can set
 
 - **Clean:** where copies are saved, neutral file names, neutral file dates, extra-thorough mode for images
-- **Transfer:** which details are copied
+- **Transfer:** which details are copied, backup beforehand on or off
 - **App:** English or German, light or dark, right-click menu in Explorer (Windows)
 - **Reports:** save them as HTML, JSON or text in every section
 
@@ -52,9 +52,9 @@ Only do this with a file from this page. To check your download, compare its che
 the download:
 
 ```
-Windows (PowerShell):  Get-FileHash .\remmeta-0.1.2-windows-x64.zip
-macOS:                 shasum -a 256 remmeta-0.1.2-macos-arm64.zip
-Linux:                 sha256sum remmeta-0.1.2-linux-x64.tar.xz
+Windows (PowerShell):  Get-FileHash .\remmeta-0.1.3-windows-x64.zip
+macOS:                 shasum -a 256 remmeta-0.1.3-macos-arm64.zip
+Linux:                 sha256sum remmeta-0.1.3-linux-x64.tar.xz
 ```
 
 Smart App Control may still block individual bundled programs. remmeta then tells you which part of the result is missing.
@@ -91,7 +91,8 @@ Smart App Control may still block individual bundled programs. remmeta then tell
   Windows 11 only.
 - **macOS** 15 or newer on a Mac with Apple chip (M1 or newer). Intel Macs are not supported.
 - **Linux** x86-64 with glibc 2.34 or newer (for example Ubuntu 22.04, Debian 12) and Perl, which is usually already
-  installed. So far only tested automatically on Ubuntu, not in everyday use.
+  installed. Tested automatically on Ubuntu, Debian, Fedora, Arch Linux and openSUSE (X11 and
+  Wayland), but not yet in everyday use.
 
 To remove remmeta, delete the folder or the app. On Windows, first turn off the right-click menu in the settings if you
 enabled it.

@@ -9,6 +9,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -130,18 +131,13 @@ def _set_macos_created(path: str, created: int) -> None:
 # --- Genauigkeit -------------------------------------------------------------------------------
 
 
-def tolerance_ns(path: str | os.PathLike[str], which: str) -> int:
-    """Wie genau das Dateisystem die Zeit speichert (für Vergleiche nach dem Setzen)."""
-    fs = ""
-    if sys.platform == "win32":
-        try:
-            from ..inspect.universal.fsinfo import windows_filesystem
-
-            fs = ((windows_filesystem(Path(path).absolute()) or "").split() or [""])[0].upper()  # "exFAT (F:\)"
-        except Exception:
-            fs = ""
-    if fs in ("FAT", "FAT32"):
-        return 2 * NS if which != "accessed" else 86400 * NS  # FAT: Zugriff nur als Datum
-    if fs == "EXFAT":
-        return 2 * NS if which == "accessed" else NS // 100  # 10 ms, Zugriff 2 s
-    return NS // 1000  # NTFS (100 ns), APFS (1 ns): 1 µs Spielraum für Rundung
+def matches(stored: int, wanted: int, which: str) -> bool:
+    """Ist ``stored`` die gewünschte Zeit, so genau das Dateisystem sie speichern kann? NTFS und APFS speichern sie genau, HFS+ auf
+    1 s; auf exFAT und FAT (USB-Sticks, SD-Karten) rundet Windows auf volle 2 s oder 10 ms, und FAT kennt vom Zugriff nur den Tag.
+    Erkannt wird das am runden Wert selbst: das gilt auf jedem System und Laufwerk."""
+    diff = abs(stored - wanted)
+    if diff <= NS // 1000 or any(diff <= step and stored % step == 0 for step in (NS // 100, NS, 2 * NS)):
+        return True
+    if which == "accessed" and diff <= 86400 * NS and stored % NS == 0:
+        return time.localtime(stored // NS)[3:6] == (0, 0, 0)
+    return False

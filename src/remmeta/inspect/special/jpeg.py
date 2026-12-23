@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 
+from ...core.exiftool import ExifToolError
 from ..base import Context, FileInput
 from ..model import RISK_INFO, AnalyzerResult
 from . import Tags
@@ -113,7 +114,7 @@ class JpegSave:
             try:
                 meta = ctx.exiftool.read(f.path, args=("-j", "-JPEGDigest", "-JPEGQualityEstimate"))
                 digest, quality = meta.get("JPEGDigest"), meta.get("JPEGQualityEstimate")
-            except Exception:  # ExifTool-Fehler: eigene Schätzung reicht
+            except ExifToolError:  # die eigene Schätzung unten reicht
                 pass
         own = ijg_quality(tables)
         if digest and not str(digest).lower().startswith("unknown"):  # „Unknown (md5:…)“ = nicht in der Datenbank

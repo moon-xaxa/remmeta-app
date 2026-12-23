@@ -54,11 +54,13 @@ export function page(api) {
     return el;
   };
   const t = (s, v = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
-  const window = { remmeta: { h, t, api: async () => calls, toast() {}, say() {}, fmtSize: String, fmtNum: String, copyText() {},
+  const settings = { backup: "off" };
+  const window = { remmeta: { h, t, api: async () => calls, wantsBackup: () => settings.backup === "on",
+    changeSetting: async (k, v) => { settings[k] = v; window.remmetaTransfer.show(); }, toast() {}, say() {}, fmtSize: String, fmtNum: String, copyText() {},
     explainError: (e) => ({ title: "Fehler", text: e }), locale: () => "de-DE", mode: () => "uebertragen", saveAs: () => new Node(),
     fileIcon: () => new Node(), openPath() {}, frame: (top, result, list) => h("div", {}, top, result, list), redraw: (el, ...nodes) => { el.children = nodes; }, noteAction: (p, what) => actions.push([p, what]) } };
   const ctx = vm.createContext({ window, document, Node, setTimeout, clearTimeout, console, requestAnimationFrame: (f) => f(), navigator: { platform: "Win32" } });
   for (const f of ["viele.js", "transfer.js"]) vm.runInContext(fs.readFileSync(new URL(f, STATIC), "utf8"), ctx, { filename: f });
   const button = (text) => root.all().filter((n) => n.tag === "button" && n.textContent === text);
-  return { root, button, actions, T: window.remmetaTransfer, state: window.remmetaTransfer._state, B: window.remmetaBatch };
+  return { root, button, actions, settings, T: window.remmetaTransfer, state: window.remmetaTransfer._state, B: window.remmetaBatch };
 }

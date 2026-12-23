@@ -10,7 +10,7 @@ from __future__ import annotations
 import struct
 import warnings
 
-from ..base import Context, FileInput
+from ..base import Context, FileInput, pil_errors
 from ..model import RISK_INFO, RISK_WARN, AnalyzerResult
 from ..sensitive import CAT_DEVICE, CAT_DEVICE_ID
 
@@ -63,7 +63,7 @@ class IccDisplay:
         r = AnalyzerResult()
         try:
             icc = _read_icc(f)
-        except Exception:  # Pillow kennt das Format nicht oder Datei beschädigt
+        except pil_errors():  # Pillow kennt das Format nicht oder Datei beschädigt; das Profil zeigt auch ExifTool
             return r
         tags = icc_tags(icc)
         mmod = tags.get(b"mmod", b"")

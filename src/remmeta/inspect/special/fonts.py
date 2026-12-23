@@ -202,6 +202,7 @@ def _woff_meta(r: AnalyzerResult, xml: bytes) -> None:
 def _one_font(r: AnalyzerResult, font, prefix: str) -> list[str]:
     """Eine Schrift auswerten; gibt Programm-Hinweise zurück."""
     tables = sorted(t for t in font.reader.keys() if t != "GlyphOrder")
+    broken: list[str] = []  # Tabellen, deren Angaben fehlen (fontTools wirft bei Schäden beliebige Ausnahmen)
     g = G_FONT + (f" {prefix}" if prefix else "")
     try:
         names = _names(font)
@@ -257,21 +258,23 @@ def _one_font(r: AnalyzerResult, font, prefix: str) -> list[str]:
             for label, val in _fftm(font.reader["FFTM"]):
                 r.add(g, label, val, key="FFTM", risk=RISK_INFO, cat=CAT_TIME)
         except (struct.error, KeyError):
-            pass
+            broken.append("FFTM")
     outline = "TrueType (glyf)" if "glyf" in tables else "PostScript (CFF2)" if "CFF2" in tables else \
         "PostScript (CFF)" if "CFF " in tables else "nur Bitmaps/Farbbilder" if {"CBDT", "sbix", "EBDT"} & set(tables) \
         else "unbekannt"
     r.add(g, "Umrisse", outline)
-    try:
-        r.add(g, "Glyphen", fmt.num(font["maxp"].numGlyphs))
-    except Exception:  # noqa: BLE001 – defekte maxp
-        pass
-    try:
-        cmap = font.getBestCmap() or {}
-        if cmap:
-            r.add(g, "Zeichen (Unicode)", fmt.num(len(cmap)))
-    except Exception:  # noqa: BLE001 – defekte cmap
-        pass
+    if "maxp" in tables:
+        try:
+            r.add(g, "Glyphen", fmt.num(font["maxp"].numGlyphs))
+        except Exception:  # noqa: BLE001
+            broken.append("maxp")
+    if "cmap" in tables:
+        try:
+            cmap = font.getBestCmap() or {}
+            if cmap:
+                r.add(g, "Zeichen (Unicode)", fmt.num(len(cmap)))
+        except Exception:  # noqa: BLE001
+            broken.append("cmap")
     if "OS/2" in tables:
         try:
             os2 = font["OS/2"]
@@ -290,13 +293,13 @@ def _one_font(r: AnalyzerResult, font, prefix: str) -> list[str]:
             r.add(g, "Einbetten erlaubt", perm, key="OS/2.fsType")
             r.add(g, "Strichstärke", os2.usWeightClass)
         except Exception:  # noqa: BLE001
-            pass
+            broken.append("OS/2")
     if "fvar" in tables:
         try:
             axes = [f"{a.axisTag} {a.minValue:g}–{a.maxValue:g}" for a in font["fvar"].axes]
             r.add(g, "Variable Schrift", ", ".join(axes))
         except Exception:  # noqa: BLE001
-            pass
+            broken.append("fvar")
     color = [n for t, n in (("COLR", "COLR"), ("SVG ", "SVG"), ("sbix", "sbix (Apple)"), ("CBDT", "CBDT (Google)"))
              if t in tables]
     if color:
@@ -308,7 +311,7 @@ def _one_font(r: AnalyzerResult, font, prefix: str) -> list[str]:
                 fl = font[t].table.FeatureList
                 feats |= {fr.FeatureTag for fr in (fl.FeatureRecord if fl else [])}
             except Exception:  # noqa: BLE001
-                pass
+                broken.append(t)
     if feats:
         r.add(g, "OpenType-Funktionen", ", ".join(sorted(feats)[:40]))
     hinting = []
@@ -336,7 +339,7 @@ def _one_font(r: AnalyzerResult, font, prefix: str) -> list[str]:
                     r.add(g, label, str(v)[:600], risk=RISK_WARN if k in ("Notice", "Copyright") else "",
                           cat=CAT_PERSON if k in ("Notice", "Copyright") else "")
         except Exception:  # noqa: BLE001
-            pass
+            broken.append("CFF")
     if "DSIG" in tables:
         raw = bytes(font.reader["DSIG"])
         signers = cert_names(raw)
@@ -350,14 +353,15 @@ def _one_font(r: AnalyzerResult, font, prefix: str) -> list[str]:
             for k, v in md.items():
                 r.add(g, f"meta: {k}", (v if isinstance(v, str) else v.decode("utf-8", "replace"))[:400])
         except Exception:  # noqa: BLE001
-            pass
+            broken.append("meta")
+    r.unread(g, broken)
     extra = [t for t in tables if t in _TABLE_TOOLS and _TABLE_TOOLS[t]]
     if extra:
         r.add(g, "Zusatztabellen von Programmen", ", ".join(f"{t.strip()} ({_TABLE_TOOLS[t]})" for t in extra),
               risk=RISK_INFO, cat=CAT_SOFTWARE)
     r.add(g, "Tabellen", ", ".join(t.strip() for t in tables))
     texts = [first.get(i, "") for i in (3, 5, 0, 10, 8)]
-    if "CFF " in tables:
+    if "CFF " in tables and "CFF" not in broken:
         texts.append(str(getattr(getattr(font["CFF "], "cff", None), "fontNames", "")))
     return _tools(texts, tables)
 
@@ -368,7 +372,7 @@ def _more_fonts(r: AnalyzerResult, fonts: list[Any]) -> None:
     for font in fonts[:MAX_FONTS]:
         try:
             seen |= {t for nid, vals in _names(font).items() if nid in _PERSONAL_IDS for _, t in vals}
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 – bei der Schrift selbst schon gemeldet (_one_font)
             pass
     shown = fonts[MAX_FONTS:MAX_FONTS + MAX_MORE]
     for i, font in enumerate(shown, MAX_FONTS + 1):
@@ -450,6 +454,6 @@ class FontDetails:
             for font in fonts:
                 try:
                     font.close()
-                except Exception:  # noqa: BLE001
+                except (OSError, ValueError, AttributeError):  # nur Aufräumen: alles Gelesene steht im Bericht
                     pass
         return r

@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import email
+import email.errors
 import email.policy
 import email.utils
 import ipaddress
@@ -77,11 +78,16 @@ _TZ = {0: "UTC/GMT", 60: "MEZ", 120: "MESZ", -300: "US-Ostküste (EST)", -240: "
 
 # --- Hilfen ------------------------------------------------------------------------------------------------------
 
+# Was ``email`` bei kaputten Kopfzeilen und Teilen wirft: Es prüft wenig und fällt je nach Schaden an vielen Stellen
+_MAIL_ERRORS = (ValueError, LookupError, TypeError, AttributeError, AssertionError, RecursionError, NotImplementedError,
+                email.errors.MessageError)
+
+
 def _str(value: Any) -> str:
     """Kopfzeilenwert als Text; kaputte Kodierungen fallen auf den Rohtext zurück."""
     try:
         s = str(value)
-    except Exception:  # noqa: BLE001 - defekte Kopfzeile
+    except _MAIL_ERRORS:  # defekte Kopfzeile
         s = getattr(value, "_raw", "") or repr(value)
     if any("\udc80" <= c <= "\udcff" for c in s):  # 8-Bit-Bytes ohne Kodierungsangabe (surrogateescape)
         b = s.encode("utf-8", "surrogateescape")
@@ -93,20 +99,14 @@ def _str(value: Any) -> str:
 
 
 def _all(msg: Message, name: str) -> list[str]:
+    raws = [v for k, v in msg.raw_items() if k.lower() == name.lower()]
     try:
         vals = msg.get_all(name) or []
-    except Exception:  # noqa: BLE001
-        return []
-    try:
-        raws = [v for k, v in msg.raw_items() if k.lower() == name.lower()]
-    except Exception:  # noqa: BLE001
-        raws = []
+    except _MAIL_ERRORS:  # nicht zu zerlegen: den Rohtext zeigen, statt die Zeile zu verschweigen
+        vals = raws
     out = []
     for i, v in enumerate(vals):
-        try:
-            text = _str(v)
-        except Exception:  # noqa: BLE001
-            continue
+        text = _str(v)
         if "\ufffd" in text and i < len(raws) and len(raws) == len(vals):
             raw = _str(raws[i])  # 8-Bit-Kopfzeile ohne Kodierungsangabe: selbst als UTF-8/cp1252 lesen
             if "=?" not in raw and "\ufffd" not in raw:
@@ -269,7 +269,7 @@ def guess_client(msg: Message) -> str:
     for part in msg.walk():
         try:
             b = part.get_boundary()
-        except Exception:  # noqa: BLE001
+        except _MAIL_ERRORS:  # nur für die Vermutung des Programms
             b = None
         if b:
             bounds.append(b)
@@ -423,14 +423,17 @@ _PIXEL = re.compile(rb"<img\b(?=[^>]*\b(?:width\s*=\s*[\"']?[01](?:px)?\b|width\
                     rb"(?=[^>]*\b(?:height\s*=\s*[\"']?[01](?:px)?\b|height\s*:\s*[01]px))[^>]*>", re.I)
 
 
+_RAW_FILENAME = re.compile(r'\b(?:file)?name\*?\d*\*?\s*=\s*("[^"]*"|[^;\s]+)', re.I)
 _RAW_NAME = re.compile(r'\b(?:file)?name\s*=\s*"([^"]*\\[^"]*)"', re.I)
 
 
 def _part_name(part: Message) -> str:
     try:
         name = _str(part.get_filename() or "")
-    except Exception:  # noqa: BLE001
-        name = ""
+    except _MAIL_ERRORS:  # Angabe nicht zu zerlegen: Namen aus dem Rohtext nehmen
+        found = [m.group(1).strip('"') for key, raw in part.raw_items()
+                 if key.lower() in ("content-disposition", "content-type") and (m := _RAW_FILENAME.search(str(raw)))]
+        name = found[0] if found else ""
     if name and "\\" not in name:
         # Alte Programme schicken „C:\Pfad\Datei“ ungeschützt; der Parser entfernt dann die Backslashes
         for key, raw in part.raw_items():
@@ -440,11 +443,16 @@ def _part_name(part: Message) -> str:
     return name
 
 
-def _payload(part: Message) -> bytes:
+def _payload(part: Message) -> bytes | None:
+    """Inhalt eines Teils; None, wenn er sich nicht dekodieren lässt."""
     try:
+        if part.get_content_type() == "message/rfc822":
+            sub = part.get_payload()
+            if isinstance(sub, list) and sub:
+                return sub[0].as_bytes()
         data = part.get_payload(decode=True)
-    except Exception:  # noqa: BLE001
-        return b""
+    except _MAIL_ERRORS:
+        return None
     return data if isinstance(data, bytes) else b""
 
 
@@ -464,6 +472,7 @@ def _parts(f: FileInput, ctx: Context, r: AnalyzerResult, msg: Message) -> None:
     remote: list[str] = []
     pixels = 0
     names: dict[str, int] = {}
+    broken: list[str] = []
     for part in _walk(msg):
         ctype = part.get_content_type()
         if rows >= MAX_LIST:
@@ -475,12 +484,9 @@ def _parts(f: FileInput, ctx: Context, r: AnalyzerResult, msg: Message) -> None:
                 r.warnings.append("E-Mail ist verschlüsselt: nur die Kopfzeilen sind lesbar")
             continue
         data = _payload(part)
-        if ctype == "message/rfc822":
-            sub = part.get_payload()
-            try:
-                data = sub[0].as_bytes() if isinstance(sub, list) and sub else data
-            except Exception:  # noqa: BLE001
-                data = b""
+        if data is None:
+            broken.append(f"Teil {rows + 1}")
+            data = b""
         name = _part_name(part)
         disp = part.get_content_disposition() or ""
         cte = _str(part.get("Content-Transfer-Encoding", "")).lower()
@@ -536,6 +542,7 @@ def _parts(f: FileInput, ctx: Context, r: AnalyzerResult, msg: Message) -> None:
             stem, dot, ext = child.rpartition(".")
             child = f"{stem} ({names[child]}).{ext}" if dot else f"{child} ({names[child]})"
         add_child(f, ctx, r.children, child, data, "E-Mail-Anhang" if disp != "inline" else "E-Mail (eingebettet)")
+    r.unread(G_PARTS, broken)
     if remote:
         r.add(G_PARTS, "Bilder aus dem Netz", f"{len(remote)} (z. B. {remote[0][:200]})", risk=RISK_INFO,
               cat=CAT_LINK_ID, note="beim Öffnen lädt das Mail-Programm sie nach; der Absender erfährt so, wann "
@@ -614,6 +621,7 @@ class MboxDetails:
         deleted = 0
         programs: dict[str, int] = {}
         labels: dict[str, int] = {}
+        broken: list[str] = []
         marks = {"X-Mozilla-Status": "Thunderbird", "X-GM-THRID": "Gmail (Google Takeout)",
                  "X-Gmail-Labels": "Gmail (Google Takeout)", "X-Apple-Mail-Remote-Attachments": "Apple Mail",
                  "X-Evolution-Source": "Evolution", "Status": "mutt/Unix-Mailprogramm"}
@@ -621,8 +629,9 @@ class MboxDetails:
             head = bytes(data[s:min(e, s + 256 * 1024)])
             try:
                 h = parser.parsebytes(head)
-            except Exception:  # noqa: BLE001
+            except _MAIL_ERRORS:
                 h = Message()
+                broken.append(f"Nachricht {i}")
             for k, prog in marks.items():
                 if h.get(k) is not None:
                     programs[prog] = programs.get(prog, 0) + 1
@@ -647,6 +656,7 @@ class MboxDetails:
                       note="gelöscht (Thunderbird)" if is_del else "")
         if len(msgs) > MAX_LIST:
             r.add(G_MSGS, "Weitere Nachrichten", f"{len(msgs) - MAX_LIST} (nicht einzeln aufgeführt)")
+        r.unread(G_MBOX, broken)
         if dates:
             r.add(G_MBOX, "Zeitraum", f"{_utc(min(dates))} bis {_utc(max(dates))}", risk=RISK_INFO, cat=CAT_TIME)
         top = sorted(senders.items(), key=lambda kv: -kv[1])[:10]

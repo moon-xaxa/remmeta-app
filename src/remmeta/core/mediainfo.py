@@ -15,7 +15,7 @@ def library_version() -> str | None:
         from pymediainfo import MediaInfo
 
         return MediaInfo._get_library()[2]  # (lib, handle, Versionstext, Versionstupel)
-    except Exception:
+    except (ImportError, OSError, AttributeError, IndexError, ValueError):  # fehlt oder gesperrt: „nicht gefunden“
         return None
 
 

@@ -12,7 +12,9 @@ import os
 import secrets
 import shutil
 from dataclasses import dataclass, field
+from pathlib import Path
 
+from ..core import backup as backups
 from ..core import filelock, filetimes
 from ..core.exiftool import ExifTool, ExifToolError, shared
 from ..inspect.special import empty
@@ -29,6 +31,7 @@ ALT_TOL = 0.5  # Meter
 class TransferResult:
     plan: TransferPlan
     written: bool = False  # ExifTool hat das Ziel ersetzt
+    backup: Path | None = None  # Sicherung des Ziels von vor dem Schreiben
     times_set: bool = False
     ok: int = 0
     partial: int = 0
@@ -87,7 +90,9 @@ def apply_plan(
     *,
     et: ExifTool | None = None,
     recent_seconds: float = filelock.RECENT_SECONDS,
+    backup: bool = False,
 ) -> TransferResult:
+    """``backup``: vorher eine Sicherung neben dem Ziel anlegen. Geht das nicht, bleibt das Ziel unverändert."""
     et = et or shared()
     res = TransferResult(plan)
     if plan.error:
@@ -99,12 +104,26 @@ def apply_plan(
         return res
     tgt = plan.target.path
     msg = filelock.check(tgt, recent_seconds=recent_seconds)
+    if backup and not msg:
+        try:
+            res.backup = backups.create(tgt)
+        except backups.BackupError as e:
+            msg = f"Sicherung nicht angelegt: {str(e).rstrip('.')}. Die Datei wurde nicht verändert."
     if msg:
         res.errors.append(msg)
         _mark_all(plan, "fail", msg)
         res.failed = sum(1 for r in plan.rows if r.selected and r.usable)
         return res
+    try:
+        _write(plan, actions, fs_rows, et, res)
+    finally:
+        if res.backup and not res.written and backups.discard_if_unused(res.backup, tgt):
+            res.backup = None
+    return res
 
+
+def _write(plan: TransferPlan, actions: list[Action], fs_rows: list[Row], et: ExifTool, res: TransferResult) -> None:
+    tgt = plan.target.path
     before = plan.target.num
     extras = fs_extras(tgt) if actions else {}
     if actions and audiotags.zielart(plan.target.kind.kind):
@@ -153,7 +172,6 @@ def apply_plan(
         res.ok += r.status == "ok"
         res.partial += r.status == "partial"
         res.failed += r.status == "fail"
-    return res
 
 
 def _write_exiftool(plan: TransferPlan, et: ExifTool):
@@ -434,10 +452,9 @@ def _set_fs(plan: TransferPlan, rows: list[Row], res: TransferResult) -> None:
     for r in rows:
         want = values.get(r.fs_which)
         got = getattr(now, r.fs_which)
-        tol = filetimes.tolerance_ns(tgt, r.fs_which)
         if want is None or got is None:
             r.status, r.result = "fail", "vom System nicht geliefert"
-        elif abs(got - want) <= tol:
+        elif filetimes.matches(got, want, r.fs_which):
             r.status, r.result = "ok", "übernommen"
         else:
             r.status, r.result = "fail", f"Wert weicht ab: {show_ns(got)}"

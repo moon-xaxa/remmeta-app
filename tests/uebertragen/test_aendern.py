@@ -109,15 +109,15 @@ def test_shift_keeps_edit_date_and_missing(tmp_path):
 
 def test_set_date_and_place_jpeg(tmp_path):
     p = jpeg(tmp_path / "a.jpg", "-EXIF:DateTimeOriginal=2020:01:01 10:00:00", "-EXIF:SubSecTimeOriginal=55",
-             "-XMP-xmp:CreateDate=2020:01:01 10:00:00", "-GPSLatitude=52.5", "-GPSLatitudeRef=N", "-GPSLongitude=13.4",
-             "-GPSLongitudeRef=E", "-GPSAltitude=30", "-GPSHPositioningError=5", "-XMP-photoshop:City=Berlin")
+             "-XMP-xmp:CreateDate=2020:01:01 10:00:00", "-GPSLatitude=47.5", "-GPSLatitudeRef=N", "-GPSLongitude=19.04",
+             "-GPSLongitudeRef=E", "-GPSAltitude=30", "-GPSHPositioningError=5", "-XMP-photoshop:City=Budapest")
     plan, _ = run(p, Change(date=parse_when("2024-05-06 14:30", "+02:00"), place=(-33.85, -70.5, None)))
     r = raw(p)
     assert r["ExifIFD:DateTimeOriginal"] == "2024:05:06 14:30:00" and r["ExifIFD:OffsetTimeOriginal"] == "+02:00"
     assert r["XMP-xmp:CreateDate"] == "2024:05:06 14:30:00+02:00" and "ExifIFD:SubSecTimeOriginal" not in r
     assert r["Composite:GPSLatitude"] == pytest.approx(-33.85) and r["Composite:GPSLongitude"] == pytest.approx(-70.5)
     assert "GPS:GPSAltitude" not in r and "GPS:GPSHPositioningError" not in r
-    assert any("Berlin" in h for h in plan.hints)
+    assert any("Budapest" in h for h in plan.hints)
     assert filetimes.read(p).modified == int(dt.datetime(2024, 5, 6, 12, 30, tzinfo=dt.timezone.utc).timestamp()) * filetimes.NS
 
 
@@ -195,8 +195,8 @@ def test_takeout_fills_missing_only(tmp_path):
     again = overview(takeout_plan(p, takeout.scan(tmp_path).pairs[0][1]))
     assert again["todo"] == 0 and again["todo_fs"] == 0
 
-    q = jpeg(tmp_path / "mit.jpg", "-EXIF:DateTimeOriginal=2019:01:01 10:00:00", "-GPSLatitude=52.5", "-GPSLatitudeRef=N",
-             "-GPSLongitude=13.4", "-GPSLongitudeRef=E")
+    q = jpeg(tmp_path / "mit.jpg", "-EXIF:DateTimeOriginal=2019:01:01 10:00:00", "-GPSLatitude=47.5", "-GPSLatitudeRef=N",
+             "-GPSLongitude=19.04", "-GPSLongitudeRef=E")
     side(tmp_path, "mit.jpg.json")
     plan = apply_takeout(q)
     assert raw(q)["ExifIFD:DateTimeOriginal"] == "2019:01:01 10:00:00" and len(plan.hints) == 2

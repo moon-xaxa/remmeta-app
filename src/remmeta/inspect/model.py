@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,14 @@ class AnalyzerResult:
         f = Field(name, value, key, note, risk, cat, topic)
         self.groups.setdefault(group, []).append(f)
         return f
+
+    def unread(self, group: str, parts: Iterable[str], *, too_big: bool = False) -> None:
+        """Hinweis auf Teile, die im Bericht fehlen: ein Eintrag für alle, ohne Teile keiner."""
+        names = list(dict.fromkeys(parts))
+        if names:
+            text = ", ".join(names[:5]) + (f" … (+{len(names) - 5})" if len(names) > 5 else "")
+            self.add(group, "Hinweis", f"zu groß, daher nicht untersucht: {text}" if too_big else
+                     f"nicht lesbar, daher nicht untersucht: {text}")
 
 
 @dataclass

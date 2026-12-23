@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import re
 import urllib.parse
+import zipfile
 
 from lxml import etree
 
-from ..base import Context, FileInput
+from ..base import ZIP_ERRORS, Context, FileInput
 from ..model import RISK_WARN, AnalyzerResult, EmbeddedItem
 from ..sensitive import CAT_PATH, CAT_PERSON
 
@@ -21,6 +22,36 @@ MAX_XML = 64 * 1024 * 1024  # größere XML-Teile werden nicht geparst
 
 _PARSER = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False,
                           remove_comments=False, recover=True)
+
+
+class PartsZip(zipfile.ZipFile):
+    """ZIP-Dokument, das mitschreibt, welche Teile sich nicht lesen ließen (``broken``) oder zu groß sind (``big``)."""
+
+    def __init__(self, path):
+        self.broken: list[str] = []
+        self.big: list[str] = []
+        super().__init__(path)
+
+    def part(self, name: str, limit: int) -> bytes:
+        """Ganzer Teil; leer, wenn er fehlt, beschädigt oder größer als ``limit`` ist."""
+        try:
+            zi = self.getinfo(name)
+        except KeyError:
+            return b""
+        if zi.file_size > limit:
+            self.big.append(name)
+            return b""
+        if zi.flag_bits & 1:
+            return b""  # verschlüsselt: melden die Leser selbst
+        try:
+            return self.read(zi)
+        except ZIP_ERRORS:
+            self.broken.append(name)
+            return b""
+
+    def report(self, r: AnalyzerResult, group: str) -> None:
+        r.unread(group, self.broken)
+        r.unread(group, self.big, too_big=True)
 
 
 def parse_xml(data: bytes):

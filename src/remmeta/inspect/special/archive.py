@@ -813,7 +813,7 @@ class Compressed:
         r.add(G_PACKED, "Format", ", ".join(parts))
         try:
             info = _zstd().get_frame_info(bytes(b[pos:pos + 18]))
-        except Exception:  # noqa: BLE001
+        except (_zstd().ZstdError, ValueError):  # beschädigter Kopf: das Entpacken danach meldet es
             return 0
         if info.dictionary_id:
             r.add(G_PACKED, "Wörterbuch-ID", str(info.dictionary_id), risk=RISK_INFO, cat=CAT_LINK_ID,

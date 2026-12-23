@@ -215,6 +215,8 @@ class PeDetails:
 
     @staticmethod
     def _resources(pe, r: AnalyzerResult) -> None:
+        import pefile
+
         langs: Counter = Counter()
         manifest = b""
         for typ in getattr(getattr(pe, "DIRECTORY_ENTRY_RESOURCE", None), "entries", []) or []:
@@ -227,8 +229,8 @@ class PeDetails:
                         st = lang.data.struct
                         try:
                             manifest = pe.get_data(st.OffsetToData, min(st.Size, 1 << 20))
-                        except Exception:  # noqa: BLE001 - beschädigte Ressource
-                            manifest = b""
+                        except (pefile.PEFormatError, ValueError, TypeError, AttributeError):
+                            r.unread(G_PE, ["Manifest"])
         if langs:
             r.add(G_PE, "Sprache der Ressourcen", ", ".join(LCID.get(k, f"0x{k:04X}") for k, _ in langs.most_common(5)),
                   risk=RISK_INFO, note="Spracheinstellung beim Bauen; kann auf das Herkunftsland hinweisen")
@@ -617,7 +619,7 @@ def class_info(b: bytes) -> dict:
                 res["source"] = utf8.get(struct.unpack_from(">H", b, pos + 6)[0], "")
             pos += 6 + ln
     except struct.error:
-        pass
+        res["broken"] = ["Attributes"]
     res["paths"] = [p for v in utf8.values() for p in find_paths(v, 2) if user_of_path(p) or p.startswith("\\\\")]
     return res
 
@@ -637,6 +639,7 @@ class JavaClass:
             r.add(G_JAVA, "Quelldatei", info["source"])
         for p in info.get("paths", [])[:20]:
             add_path(r, G_JAVA, "Pfad", p)
+        r.unread(G_JAVA, info.get("broken", ()))
         return r
 
 
@@ -672,12 +675,17 @@ class ArchivePrograms:
         with zf:
             infos = [zi for zi in zf.infolist() if not zi.is_dir()]
 
+            broken: list[str] = []
+            big: list[str] = []
+
             def read(zi, limit: int = 8 << 20) -> bytes:
                 if zi.file_size > limit:
+                    big.append(zi.filename)
                     return b""
                 try:
                     return zf.read(zi)
                 except ZIP_ERRORS:
+                    broken.append(zi.filename)
                     return b""
 
             for zi in infos:
@@ -699,6 +707,8 @@ class ArchivePrograms:
             paths: list[str] = []
             for zi in classes[:300]:
                 info = class_info(read(zi, 4 << 20))
+                if info.get("broken"):
+                    broken.append(zi.filename)
                 if info.get("java"):
                     versions[info["java"]] += 1
                 paths += [p for p in info.get("paths", []) if p not in paths]
@@ -708,6 +718,8 @@ class ArchivePrograms:
                       cat=CAT_SOFTWARE)
             for p in paths[:20]:
                 add_path(r, G_JAVA, "Pfad in einer Klasse", p)
+            r.unread(G_JAVA, broken)
+            r.unread(G_JAVA, big, too_big=True)
         return r
 
     @staticmethod

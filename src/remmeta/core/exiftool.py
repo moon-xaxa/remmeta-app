@@ -173,7 +173,7 @@ class ExifTool:
     def __del__(self) -> None:
         try:
             self._shutdown()
-        except Exception:
+        except (OSError, ValueError, AttributeError, TypeError):  # beim Beenden von Python fehlen schon Module
             pass
 
     # --- Befehle ---------------------------------------------------------------------------

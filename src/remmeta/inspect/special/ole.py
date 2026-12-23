@@ -99,6 +99,23 @@ def parse_ole10native(data: bytes) -> dict | None:
         return None
 
 
+class OleFile(olefile.OleFileIO):
+    """OLE-Datei, die mitschreibt, welche vorhandenen Streams sich nicht lesen ließen (``broken``)."""
+
+    def __init__(self, path: str):
+        self.broken: list[str] = []
+        super().__init__(path)
+
+    def read_stream(self, path: str, limit: int = MAX_STREAM) -> bytes:
+        try:
+            with self.openstream(path) as fh:
+                return fh.read(limit)
+        except (OSError, ValueError, IndexError, struct.error):
+            if self.exists(path):
+                self.broken.append(path.replace("\x01", "\\x01").replace("\x05", "\\x05"))
+            return b""
+
+
 def parse_compobj(data: bytes) -> tuple[str, str]:
     """(Benutzertyp, ProgID) aus dem Stream „\\x01CompObj“."""
     try:
@@ -269,7 +286,7 @@ def excel_records(stream: bytes) -> dict:
                     if path:
                         res["links"].append(path)
         except (struct.error, IndexError):
-            continue
+            res["broken"] = True
     return res
 
 
@@ -304,7 +321,7 @@ class OleDetails:
             r.add(G_OLE, "Hinweis", "kürzer als der 512-Byte-Kopf einer OLE-Datei – abgeschnitten?")
             return r
         try:
-            ole = olefile.OleFileIO(str(f.path))
+            ole = OleFile(str(f.path))
         except (OSError, ValueError, IndexError, struct.error) as e:
             r.add(G_OLE, "Hinweis", f"OLE-Datei nicht lesbar: {e}")
             return r
@@ -334,7 +351,7 @@ class OleDetails:
                 last = s[-1]
                 path = "/".join(s)
                 if last == "\x01CompObj":
-                    user, prog = parse_compobj(self._read(ole, path, 4096))
+                    user, prog = parse_compobj(ole.read_stream(path, 4096))
                     if user or prog:
                         r.add(G_OLE, "Objekttyp" + (f" ({'/'.join(s[:-1])})" if len(s) > 1 else ""),
                               ", ".join(x for x in (user, prog) if x))
@@ -349,7 +366,7 @@ class OleDetails:
             if book:
                 self._excel(ole, book, r)
             if "Current User" in names:
-                user = ppt_current_user(self._read(ole, "Current User", 4096))
+                user = ppt_current_user(ole.read_stream("Current User", 4096))
                 if user:
                     r.add(G_DOC, "Zuletzt gespeichert von (Benutzer)", user, risk=RISK_WARN, cat=CAT_PERSON,
                           note="Benutzername aus den Office-Einstellungen beim letzten Speichern")
@@ -359,20 +376,13 @@ class OleDetails:
                 report_vba(r, vba.read_project(ole, storage), full=True)
             if storages:
                 r.warnings.append("Enthält Makros (VBA)")
+            r.unread(G_OLE, ole.broken)
         return r
 
     progid = ""
 
     @staticmethod
-    def _read(ole: olefile.OleFileIO, path: str, limit: int = MAX_STREAM) -> bytes:
-        try:
-            with ole.openstream(path) as fh:
-                return fh.read(limit)
-        except (OSError, ValueError, IndexError, struct.error):
-            return b""
-
-    @staticmethod
-    def _streams(ole: olefile.OleFileIO, streams: list[list[str]], r: AnalyzerResult) -> None:
+    def _streams(ole: OleFile, streams: list[list[str]], r: AnalyzerResult) -> None:
         for s in streams[:300]:
             path = "/".join(s)
             try:
@@ -383,8 +393,8 @@ class OleDetails:
         if len(streams) > 300:
             r.add("OLE-Streams", "…", f"{fmt.num(len(streams) - 300)} weitere")
 
-    def _package(self, ole: olefile.OleFileIO, path: str, f: FileInput, ctx: Context, r: AnalyzerResult) -> None:
-        info = parse_ole10native(self._read(ole, path))
+    def _package(self, ole: OleFile, path: str, f: FileInput, ctx: Context, r: AnalyzerResult) -> None:
+        info = parse_ole10native(ole.read_stream(path))
         if not info:
             return
         name = info.get("name_w") or info.get("name") or "paket.bin"
@@ -401,15 +411,15 @@ class OleDetails:
             base = name.replace("\\", "/").rsplit("/", 1)[-1] or "paket.bin"
             add_child(f, ctx, r.children, base, payload, "OLE-Paket (Ole10Native)")
 
-    def _embedded_doc(self, ole: olefile.OleFileIO, path: str, f: FileInput, ctx: Context, r: AnalyzerResult) -> None:
-        data = self._read(ole, path)
+    def _embedded_doc(self, ole: OleFile, path: str, f: FileInput, ctx: Context, r: AnalyzerResult) -> None:
+        data = ole.read_stream(path)
         if len(data) < 16:
             return
         kind = detect_bytes(data[:0x8010], size=len(data))
         ext = _PROGID_EXT.get(self.progid) or (kind.extensions[0] if kind and kind.extensions else "bin")
         add_child(f, ctx, r.children, f"eingebettet.{ext}", data, f"OLE-Objekt ({path})")
 
-    def _sub_storages(self, ole: olefile.OleFileIO, streams: list[list[str]], f: FileInput, ctx: Context,
+    def _sub_storages(self, ole: OleFile, streams: list[list[str]], f: FileInput, ctx: Context,
                       r: AnalyzerResult) -> None:
         """Eingebettete OLE-Objekte (Unter-Ablagen mit eigenem CompObj) als eigene Datei herauslösen."""
         lim = ctx.options.limits
@@ -425,7 +435,7 @@ class OleDetails:
                 continue  # Paket/Inhalt wird schon direkt herausgelöst
             done.append(top)
             prefix = "/".join(top)
-            data = {"/".join(s[len(top):]): self._read(ole, "/".join(s)) for s in members}
+            data = {"/".join(s[len(top):]): ole.read_stream("/".join(s)) for s in members}
             clsids = {"": ole.getclsid(prefix)}
             for s in members:
                 for k in range(len(top) + 1, len(s)):
@@ -440,10 +450,10 @@ class OleDetails:
             add_child(f, ctx, r.children, f"{top[-1].lstrip('_') or 'objekt'}.{ext}", raw,
                       f"OLE-Objekt ({prefix})", note=user)
 
-    def _word(self, ole: olefile.OleFileIO, names: set[str], r: AnalyzerResult) -> None:
-        word = self._read(ole, "WordDocument", 4096)
+    def _word(self, ole: OleFile, names: set[str], r: AnalyzerResult) -> None:
+        word = ole.read_stream("WordDocument", 4096)
         flags = _u16(word, 0x0A) if len(word) >= 0x0C else 0
-        table = self._read(ole, "1Table" if flags & 0x0200 else "0Table")
+        table = ole.read_stream("1Table" if flags & 0x0200 else "0Table")
         info = word_tables(word, table)
         if info.get("encrypted"):
             r.add(G_DOC, "Verschlüsselt", "Word-Dokument mit Passwort (Inhalt nicht lesbar)")
@@ -474,8 +484,8 @@ class OleDetails:
         if info.get("autosave"):
             add_path(r, G_DOC, "Ursprung der automatischen Sicherung", info["autosave"])
 
-    def _excel(self, ole: olefile.OleFileIO, book: str, r: AnalyzerResult) -> None:
-        info = excel_records(self._read(ole, book))
+    def _excel(self, ole: OleFile, book: str, r: AnalyzerResult) -> None:
+        info = excel_records(ole.read_stream(book))
         if info["user"]:
             r.add(G_DOC, "Zuletzt gespeichert von (Benutzer)", info["user"], risk=RISK_WARN, cat=CAT_PERSON,
                   note="Benutzername aus den Office-Einstellungen (WRITEACCESS)")
@@ -487,5 +497,7 @@ class OleDetails:
             r.add(G_COMM, "Notiz-Autor", a, risk=RISK_WARN, cat=CAT_PERSON)
         for p in info["links"][:30]:
             add_path(r, G_DOC, "Verknüpfte Arbeitsmappe", p)
+        if info.get("broken"):
+            r.unread(G_DOC, [f"{book} (BIFF)"])
         if info["encrypted"]:
             r.add(G_DOC, "Verschlüsselt", "Arbeitsmappe mit Passwort (Inhalt größtenteils nicht lesbar)")

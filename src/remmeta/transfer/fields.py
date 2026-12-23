@@ -64,7 +64,7 @@ _AUDIO_DATES = ("Vorbis:Date", "RIFF:DateCreated", "ID3v2_4:RecordingTime", "Ite
 _TITLE = ("ItemList:Title", "UserData:Title", "Keys:Title", "XMP-dc:Title", "XPTitle", "ObjectName", "Title")
 _DESCRIPTION = ("XMP-dc:Description", "ItemList:Description", "Keys:Description", "ImageDescription",
                 "Caption-Abstract", "Description", "RIFF:Subject", "PDF:Subject", "XPSubject")
-# Nicht „Subject“ ohne Gruppe: XMP-dc:Subject sind Stichwörter (TB1d2: „Berlin“ landete als Beschreibung im MKV).
+# Nicht „Subject“ ohne Gruppe: XMP-dc:Subject sind Stichwörter (TB1d2: „Budapest“ landete als Beschreibung im MKV).
 _COMMENT = ("ItemList:Comment", "UserData:Comment", "UserComment", "XPComment", "Comment")
 _ARTIST = ("ItemList:Artist", "UserData:Artist", "XMP-dc:Creator", "By-line", "Artist")
 _COPYRIGHT = ("ItemList:Copyright", "UserData:Copyright", "XMP-dc:Rights", "CopyrightNotice", "Copyright")

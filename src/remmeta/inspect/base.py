@@ -11,6 +11,7 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
+from xml.parsers.expat import ExpatError
 
 from ..core.detect import FileKind
 
@@ -23,6 +24,17 @@ if TYPE_CHECKING:
 # Entpackfehler, kaputte Namen, unbekannte Verfahren, Zeitangaben außerhalb des Kalenders
 ZIP_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, ValueError, NotImplementedError, RuntimeError,
               EOFError, KeyError, IndexError, zlib.error, struct.error, lzma.LZMAError)
+# Dasselbe für beschädigte plists: plistlib prüft wenig und fällt je nach Schaden an verschiedenen Stellen
+PLIST_ERRORS = (ValueError, ExpatError, TypeError, AttributeError, LookupError, OverflowError, RecursionError,
+                struct.error)
+
+
+def pil_errors() -> tuple[type[Exception], ...]:
+    """Was Pillow bei unbekannten, beschädigten oder zu großen Bildern wirft (erst im Fehlerfall geladen)."""
+    from PIL import Image
+
+    return (OSError, SyntaxError, ValueError, TypeError, LookupError, EOFError, ArithmeticError, AttributeError,
+            RuntimeError, MemoryError, struct.error, zlib.error, Image.DecompressionBombError)
 
 
 @dataclass
@@ -79,7 +91,7 @@ class FileInput:
 
             try:
                 self._parsed = parse_main(self.kind.kind, self.data, self.size)
-            except Exception:  # defekte Datei: Struktur unbekannt
+            except Exception:  # defekte Datei: Struktur unbekannt; die Leser des Formats melden den Schaden
                 self._parsed = None
         return self._parsed  # type: ignore[return-value]
 

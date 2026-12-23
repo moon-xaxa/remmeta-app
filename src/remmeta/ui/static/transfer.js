@@ -21,6 +21,7 @@
     showDis: false,   // „Nicht übertragbar“ aufgeklappt
     error: "",        // bleibende Fehlermeldung (Datei nicht verwendbar)
     applyError: "",   // Übertragen ist mit einer Ausnahme abgebrochen
+    backup: false,    // wurde beim letzten Übertragen gesichert?
   };
   const root = () => $("#transfer");
   // Reiter: von Datei zu Datei (eine Quelle, ein oder viele Ziele), Datum/Ort ändern, Google-Fotos-Export (viele.js)
@@ -218,10 +219,11 @@
     }
     T.busy = t("Wird übertragen … Große Videos werden dabei einmal vollständig umkopiert.");
     T.writing = true;
+    T.backup = R.wantsBackup();  // gilt für diesen Vorgang, auch wenn die Einstellung währenddessen wechselt
     R.say(T.busy);
     render();
     let res;
-    try { res = JSON.parse(await (await api()).transfer_apply({ rows: sel })); } catch (e) { res = { error: String(e) }; }
+    try { res = JSON.parse(await (await api()).transfer_apply({ rows: sel, backup: T.backup })); } catch (e) { res = { error: String(e) }; }
     T.busy = "";
     T.writing = false;
     // Abbruch mit Ausnahme: bleibende Meldung an der Stelle des Ergebnisses (das Ziel wird direkt verändert)
@@ -260,6 +262,7 @@
     return { name: t("übertragen"), title: t("Übertragen"),
       info: [["quelle", t("Quelle"), T.source ? T.source.path : "?"], ["ziel", t("Ziel"), T.target ? T.target.path : "?"],
         ["ergebnis", t("Ergebnis"), r.message], ...list("fehler", t("Fehler"), r.errors),
+        ...(r.backup ? [["sicherung", t("Sicherung"), r.backup]] : []),
         ...list("warnungen", "ExifTool", r.warnings), ...list("hinweise", t("Hinweis"), r.notes)],
       columns: [["feld", t("Feld")], ["vorher", t("Ziel vorher")], ["ergebnis", t("Ergebnis")]], rows: resultRows() };
   }
@@ -489,13 +492,13 @@
     const name = T.target ? T.target.name : "";
     const risky = sel.filter((r) => r.risk === "warn" && !r.clears).map((r) => r.label);
     const cleared = sel.filter((r) => r.clears).length;
-    return h("div", { class: "tr-foot" },
+    return h("div", { class: "tr-foot" }, h("div", {},
       h("p", { class: "tr-foot-text" }, n
         ? [n === 1 ? t("1 Feld wird geschrieben in ") : t("{n} Felder werden geschrieben in ", { n }), h("strong", { text: name }),
           ...(cleared ? [cleared === 1 ? t(" (eines davon wird dort gelöscht)") : t(" ({n} davon werden dort gelöscht)", { n: cleared })] : []),
           ...(risky.length ? [t(", darunter "), ...markedList(risky), t(". Wer die Datei später bekommt, kann das sehen")] : []),
           t(". Die Datei wird direkt verändert.")]
-        : t("Nichts ausgewählt.")),
+        : t("Nichts ausgewählt.")), T.writing ? null : B().backupLine(T.target ? T.target.size : 0, true)),
       h("button", { class: "btn btn-strong", disabled: !n || !!T.busy, onclick: doTransfer, text: t("Übertragen") }));
   }
 
@@ -507,10 +510,12 @@
       ...(r.errors || []).map((e) => h("p", { class: "tr-result-err", text: e })),
       ...(r.warnings || []).map((w) => h("p", { class: "tr-result-note", text: "ExifTool: " + w })),
       ...(r.notes || []).map((n) => h("p", { class: "tr-result-note", text: n })),
-      h("p", { class: "tr-result-note", text: t("Die Spalte „Ziel vorher“ ist die einzige Aufzeichnung der überschriebenen " +
+      r.backup ? h("p", { title: r.backup, text: t("Eine Sicherung liegt neben der Datei: {name}", { name: B().baseName(r.backup) }) })
+        : h("p", { class: "tr-result-note", text: t("Die Spalte „Ziel vorher“ ist die einzige Aufzeichnung der überschriebenen " +
         "Werte. „Nächstes Paar“ verwirft sie; zum Aufbewahren vorher kopieren oder speichern.") }),
       h("p", { class: "tr-result-actions" },
         h("button", { class: "btn btn-strong", onclick: () => resetPair(), text: t("Nächstes Paar") }),
+        r.backup ? h("button", { class: "btn", onclick: () => B().reveal(r.backup), text: t("Sicherung im Ordner zeigen") }) : null,
         h("button", { class: "btn", onclick: copyBefore, text: t("Vorher-Werte kopieren") }),
         h("button", { class: "btn", onclick: openInViewer, text: t("Ziel in „Anzeigen“ öffnen") }),
         R.saveAs(async (kind) => (await api()).transfer_export(kind, resultTable()))));
@@ -523,6 +528,7 @@
       h("p", { text: `${e.title}. ${e.hint}` }),
       h("p", { class: "tr-result-note", text: t("Das Ziel kann schon teilweise verändert sein. Zum Prüfen das Ziel in " +
         "„Anzeigen“ öffnen; „Erneut versuchen“ liest es vorher neu ein.") }),
+      T.backup ? h("p", { class: "tr-result-note", text: t("Wurde schon eine Sicherung angelegt, liegt sie neben dem Ziel, erkennbar an „_remmeta-backup“ im Namen.") }) : null,
       h("p", { class: "tr-result-actions" },
         h("button", { class: "btn btn-strong", onclick: retryTransfer, text: t("Erneut versuchen") }),
         h("button", { class: "btn", onclick: openInViewer, text: t("Ziel in „Anzeigen“ öffnen") })),

@@ -186,8 +186,9 @@ class SevenZipDetails:
             props = [fi.file_properties() for fi in z.files]
             try:
                 info = z.archiveinfo()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 – py7zr wirft sehr Verschiedenes
                 info = None
+                r.unread(G_7Z, ["Packverfahren"])
             encrypted = z.needs_password()
             self._summary(props, info, encrypted, r)
             entries = [(p["filename"], int(p.get("uncompressed") or 0)) for p in props
@@ -721,11 +722,7 @@ class IsoDetails:
             systems.append("Joliet (lange Windows-Namen)")
         if iso.rock_ridge:
             systems.append(f"Rock Ridge {iso.rock_ridge} (Unix-Rechte und -Namen)")
-        has_udf = False
-        try:
-            has_udf = iso.has_udf()
-        except Exception:  # noqa: BLE001
-            pass
+        has_udf = iso.has_udf()
         if has_udf:
             systems.append("UDF")
         if iso.eltorito_boot_catalog is not None:
@@ -768,11 +765,12 @@ class IsoDetails:
                 if impl:
                     r.add(G_ISO, "UDF erstellt mit", impl.lstrip("*"), risk=RISK_INFO, cat=CAT_SOFTWARE)
                 ts = upvd.recording_date
-                when = dt.datetime(ts.year, ts.month, ts.day, ts.hour, ts.minute, ts.second)
-                r.add(G_ISO, "UDF aufgenommen", _dt_text(when, ts.tz if -1440 < ts.tz < 1440 else None),
-                      risk=RISK_INFO, cat=CAT_TIME)
-            except Exception:  # noqa: BLE001
-                pass
+                if ts.year and ts.month:  # sonst ist kein Datum eingetragen
+                    when = dt.datetime(ts.year, ts.month, ts.day, ts.hour, ts.minute, ts.second)
+                    r.add(G_ISO, "UDF aufgenommen", _dt_text(when, ts.tz if -1440 < ts.tz < 1440 else None),
+                          risk=RISK_INFO, cat=CAT_TIME)
+            except (AttributeError, IndexError, ValueError, TypeError):
+                r.unread(G_ISO, ["UDF"])
         if iso.rock_ridge:
             return "rr_path"
         if iso.joliet_vd is not None:
@@ -783,6 +781,7 @@ class IsoDetails:
     def _files(iso, key: str, r: AnalyzerResult) -> list[tuple[str, int, object]]:
         items: list[tuple[str, int, object]] = []
         dirs = 0
+        broken: list[str] = []
         try:
             for dirname, subdirs, names in iso.walk(**{key: "/"}):
                 dirs += len(subdirs)
@@ -790,13 +789,15 @@ class IsoDetails:
                     path = (dirname.rstrip("/") + "/" + n)
                     try:
                         rec = iso.get_record(**{key: path})
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001 – pycdlib wirft sehr Verschiedenes
+                        broken.append(path.lstrip("/"))
                         continue
                     items.append((path, int(getattr(rec, "data_length", 0) or 0), rec))
                     if len(items) >= 100000:
                         break
         except Exception as e:  # noqa: BLE001
             r.add(G_ISO, "Hinweis", f"Verzeichnis nicht vollständig lesbar: {e}")
+        r.unread(G_ISO, broken)
         r.add(G_ISO, "Einträge", f"{len(items)} Dateien, {dirs} Ordner")
         total = sum(s for _, s, _ in items)
         r.add(G_ISO, "Größe der Dateien", fmt.size(total))

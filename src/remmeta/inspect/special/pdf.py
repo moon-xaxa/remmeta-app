@@ -88,7 +88,7 @@ def _s(obj, limit: int = 4000) -> str:
         try:
             return obj.read_bytes()[:limit].decode("utf-8", "replace")
         except pikepdf.PdfError:
-            return ""
+            return "(nicht lesbar)"
     if isinstance(obj, pikepdf.Array):
         return ", ".join(_s(x, 200) for x in list(obj)[:50])[:limit]
     return str(obj)[:limit]
@@ -188,7 +188,7 @@ class PdfDetails:
                 box = [float(x) for x in page.mediabox]
                 rot = int(page.obj.get("/Rotate", 0)) % 180
             except (pikepdf.PdfError, ValueError, TypeError):
-                continue
+                continue  # nur das Papierformat dieser Seite fehlt
             w, h = abs(box[2] - box[0]) * 25.4 / 72, abs(box[3] - box[1]) * 25.4 / 72
             if rot == 90:
                 w, h = h, w
@@ -392,7 +392,7 @@ class PdfDetails:
                 elif isinstance(xfa, pikepdf.Array):
                     data = b"".join(x.read_bytes() for x in xfa if isinstance(x, pikepdf.Stream))
             except pikepdf.PdfError:
-                pass
+                r.unread(G_FORM, ["XFA"])
             if data:
                 add_child(f, ctx, r.children, "xfa.xml", data, "PDF (XFA-Formular)")
 
@@ -458,7 +458,7 @@ class PdfDetails:
             for key, spec in pdf.attachments.items():
                 specs[spec.obj.objgen if spec.obj.is_indirect else ("n", key)] = (key, spec.obj)
         except (pikepdf.PdfError, KeyError, ValueError, TypeError):
-            pass
+            r.unread(G_ATT, ["EmbeddedFiles"])
         for page_no, annot in scan.annots:
             if _name(annot, "/Subtype") == "FileAttachment" and isinstance(annot.get("/FS"), pikepdf.Dictionary):
                 fs = annot.FS
@@ -596,6 +596,7 @@ class PdfDetails:
     def _images_xmp(self, pdf: pikepdf.Pdf, scan: _Scan, f: FileInput, ctx: Context, r: AnalyzerResult) -> None:
         kinds: Counter = Counter()
         extracted = 0
+        broken: list[str] = []
         for img in scan.images:
             filters = img.get("/Filter")
             flist = [str(x)[1:] for x in filters] if isinstance(filters, pikepdf.Array) else (
@@ -611,6 +612,7 @@ class PdfDetails:
                 else:
                     data = img.read_bytes(decode_level=pikepdf.StreamDecodeLevel.generalized)
             except pikepdf.PdfError:
+                broken.append(f"bild_{img.objgen[0]}")
                 continue
             ext = "jpg" if last == "DCTDecode" else "jp2"
             if add_child(f, ctx, r.children, f"bild_{img.objgen[0]}.{ext}", data, "PDF (eingebettetes Bild)",
@@ -628,10 +630,12 @@ class PdfDetails:
             try:
                 data = md.read_bytes()
             except pikepdf.PdfError:
+                broken.append(f"xmp_objekt_{md.objgen[0]}")
                 continue
             if add_child(f, ctx, r.children, f"xmp_objekt_{md.objgen[0]}.xmp", data, "PDF (XMP an einem Objekt)",
                          note="Metadaten eines eingefügten Bildes oder einer Seite"):
                 n += 1
+        r.unread(G_DOC, broken + scan.broken)
         if n:
             r.add(G_DOC, "XMP an Objekten", f"{fmt.num(n)}× (z. B. von eingefügten Bildern; werden mit untersucht)",
                   risk=RISK_INFO)
@@ -666,6 +670,7 @@ class _Scan:
         self.xmp: list = []
         self.pieceinfo: list = []
         self.truncated = False
+        self.broken: list[str] = []  # Objekte mit beschädigten Einträgen
         self._seen: set = set()
         self._sig_seen: set = set()
         page_of: dict = {}
@@ -708,6 +713,7 @@ class _Scan:
             try:
                 v = obj.get(key)
             except (pikepdf.PdfError, TypeError, ValueError):  # beschädigte Schlüssel (z. B. falsche Kodierung)
+                self.broken.append("{} {} R".format(*obj.objgen))
                 continue
             if isinstance(v, (pikepdf.Dictionary, pikepdf.Array)) and not v.is_indirect:
                 self._visit(v, depth + 1)  # Streams sind immer indirekt und kommen über pdf.objects

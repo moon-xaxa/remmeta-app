@@ -113,16 +113,29 @@ def test_catalogs_complete():
 
 
 def test_settings_roundtrip(config):
-    assert settings.load() == {"language": "system", "theme": "system"}
+    assert settings.load() == {"language": "system", "theme": "system", "backup": "on"}
     res = Api().settings_set({"language": "en", "theme": "dark", "fremd": "x"})
     assert res["lang"] == "en" and i18n.language() == "en"
-    assert json.loads(config.read_text(encoding="utf-8")) == {"language": "en", "theme": "dark"}
+    assert json.loads(config.read_text(encoding="utf-8")) == {"language": "en", "theme": "dark", "backup": "on"}
+    config.write_text('{"language": "en", "theme": "dark"}', encoding="utf-8")  # aus 0.1.2, noch ohne Sicherung
+    assert settings.load()["backup"] == "on"
     assert Api().settings_set({"theme": "rosa"})["theme"] == "dark"  # ungültig: bleibt
     config.write_text("kaputt", encoding="utf-8")
-    assert settings.load() == {"language": "system", "theme": "system"}
+    assert settings.load() == settings.DEFAULTS
 
 
 def test_page_has_settings():
     html = build_html()
     assert 'id="settings"' in html and "__REMMETA_SETTINGS__" in html.split("</head>")[0]
     assert ':root[data-theme="dark"]' in html
+
+
+def test_linux_window_without_system_library(monkeypatch, capsys):
+    """Fehlt dem System eine Bibliothek für Qt, kommt eine verständliche Meldung statt eines Absturzes."""
+    from remmeta.cli import main
+
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setenv("PYWEBVIEW_GUI", "qt")
+    monkeypatch.setitem(__import__("sys").modules, "PySide6", None)  # wie ein gescheiterter Import
+    assert main(["app"]) == 1
+    assert "eine Bibliothek fehlt" in capsys.readouterr().err

@@ -264,7 +264,7 @@ def zero_jpeg_tails(data: bytes) -> tuple[bytes, list[str]]:
         try:
             _segs, end = scan(payload)
         except JpegError:
-            continue
+            continue  # die Nachkontrolle (pipeline._bare_previews) meldet das Vorschaubild als ungeprüft
         if payload[end:].strip(b"\0"):
             out[start + end:start + length] = b"\0" * (length - end)
             zeroed += length - end

@@ -39,6 +39,7 @@
       const known = new Set(s.files.map((f) => f.path));
       for (const f of res.files || []) if (!known.has(f.path)) s.files.push(f);
       if (res.skipped) toast(t("{n} weitere Dateien ausgelassen (höchstens {max} auf einmal)", { n: fmtNum(res.skipped), max: fmtNum(2000) }));
+      else if (res.backups) toast(res.backups === 1 ? t("1 frühere Sicherung ausgelassen") : t("{n} frühere Sicherungen ausgelassen", { n: fmtNum(res.backups) }));
     } finally { s.loading = ""; }
     draw();
     await refresh(mode);
@@ -68,7 +69,12 @@
       if (p) await scan([p]);
       return;
     }
-    const res = kind === "folder" ? await a.pick_folder() : await a.pick_files();
+    if (kind === "folder") {  // als Ordner weitergeben: darin zählen frühere Sicherungen nicht mit
+      const p = await a.pick_dir();
+      if (p) await add(mode, [p]);
+      return;
+    }
+    const res = await a.pick_files();
     if (res && res.files && res.files.length) await add(mode, res.files);
   }
 
@@ -118,7 +124,7 @@
     const s = M[mode];
     clearTimeout(timer);
     s.token++;
-    const p = { ...params(mode) }, transfer = mode === "viele";  // Kopie: gilt für alle Dateien dieses Laufs
+    const p = { ...params(mode), backup: R.wantsBackup() }, transfer = mode === "viele";  // Kopie: gilt für alle Dateien dieses Laufs
     const work = s.files.filter((f) => todo(f));
     if (!work.length) return;
     Object.assign(s, { running: true, stop: false, reading: false });
@@ -157,13 +163,29 @@
       if (!c || !["ok", "partial"].includes(c.status)) return before || "–";
       return (c.clears ? t("gelöscht") : c.after || "–") + (c.status === "partial" ? ` (${t("teilweise")})` : "");
     };
-    const word = (r) => [RESULT(r.status)[2], ...(r.problems || []), ...(r.notes || [])].join("; ");
+    const word = (r) => [RESULT(r.status)[2], ...(r.problems || []), ...(r.notes || []),
+      ...(r.backup ? [t("Sicherung: {name}", { name: baseName(r.backup) })] : [])].join("; ");
     return { name: mode === "aendern" ? t("geändert") : t("übertragen"), title: mode === "aendern" ? t("Datum/Ort geändert") : t("Übertragen"),
       info: [...(mode === "viele" ? [["quelle", t("Quelle"), M.viele.params.source]] : []), ["ergebnis", t("Ergebnis"), summary(mode)]],
       columns: [["datei", t("Datei")], ["aufnahmedatum_vorher", t("Aufnahmedatum vorher")], ["aufnahmedatum_nachher", t("Aufnahmedatum nachher")],
         ["ort_vorher", t("Ort vorher")], ["ort_nachher", t("Ort nachher")], ["dateidatum_vorher", t("Datei geändert am (vorher)")], ["ergebnis", t("Ergebnis")]],
       rows: done.map((f) => [f.path, f.row.date_now || "–", after(f.result.date, f.row.date_now), f.row.place_now || "–", after(f.result.place, f.row.place_now), f.row.file_now || "–", word(f.result)]) };
   }
+
+  // ---------- Sicherung (Einstellung; hier direkt umschaltbar) ----------
+  function backupLine(bytes, one) {
+    const on = R.wantsBackup(), size = bytes ? { size: R.fmtSize(bytes) } : null;
+    const text = !on ? t("Es wird keine Sicherung angelegt.")
+      : one ? t("Vorher legt remmeta daneben eine Sicherung an ({size}).", size || { size: "0 B" })
+        : size ? t("Vorher legt remmeta neben jeder Datei eine Sicherung an (zusammen {size}).", size)
+          : t("Vorher legt remmeta neben jeder Datei eine Sicherung an.");
+    return h("p", { class: "tr-foot-backup" }, text, " ", h("button", { class: "link", "data-fk": "sicherung",
+      onclick: () => R.changeSetting("backup", on ? "off" : "on"), text: on ? t("Sicherung ausschalten") : t("Sicherung einschalten") }));
+  }
+  async function reveal(path) {
+    if (!await (await api()).transfer_reveal(path)) toast(t("Die Sicherung ist nicht mehr da oder der Ordner lässt sich nicht öffnen."));
+  }
+  const baseName = (path) => String(path).split(/[\\/]/).pop();
 
   // ---------- Darstellung ----------
   function change(before, cell) {
@@ -184,7 +206,8 @@
     if (r) {
       const [sym, cls, text] = RESULT(r.status);
       return h("td", { class: cls }, h("span", { class: "st-sym", "aria-hidden": "true", text: sym }), " ", text,
-        ...(r.problems || []).map((x) => h("span", { class: "tr-note", text: x })), ...(r.notes || []).map((x) => h("span", { class: "tr-note", text: x })));
+        ...(r.problems || []).map((x) => h("span", { class: "tr-note", text: x })), ...(r.notes || []).map((x) => h("span", { class: "tr-note", text: x })),
+        r.backup ? h("span", { class: "tr-note", title: r.backup, text: t("Sicherung: {name}", { name: baseName(r.backup) }) }) : null);
     }
     if (!f.row) return h("td", { class: "dim", text: "…" });
     if (f.row.error) return h("td", { class: "st-fail", text: f.row.error });
@@ -218,13 +241,17 @@
   function banner(mode) {
     const { did, ok, left } = counts(M[mode]);
     const bad = did.filter((f) => f.result.status === "fail" || f.result.status === "partial").length;
+    const saved = did.filter((f) => f.result.backup).map((f) => f.result.backup);
     return h("div", { class: `tr-result ${bad && !ok ? "fail" : bad || left ? "partial" : "ok"}`, tabindex: "-1", role: "status" },
       h("p", { class: "tr-result-msg", text: summary(mode) }),
       bad ? h("p", { class: "tr-result-err", text: t("{n} mit Problemen, siehe Spalte „Ergebnis“.", { n: fmtNum(bad) }) }) : null,
       left ? h("p", { text: t("Abgebrochen: {n} noch nicht geändert.", { n: fmtNum(left) }) }) : null,
-      h("p", { class: "tr-result-note", text: t("Die Werte von vorher stehen nur noch in der Tabelle. Zum Aufbewahren kopieren oder speichern.") }),
+      saved.length ? h("p", { text: saved.length === 1 ? t("Eine Sicherung liegt neben der Datei: {name}", { name: baseName(saved[0]) })
+        : t("{n} Sicherungen liegen neben den Dateien, erkennbar an „_remmeta-backup“ im Namen.", { n: fmtNum(saved.length) }) })
+        : h("p", { class: "tr-result-note", text: t("Die Werte von vorher stehen nur noch in der Tabelle. Zum Aufbewahren kopieren oder speichern.") }),
       h("p", { class: "tr-result-actions" },
         h("button", { class: "btn btn-strong", onclick: () => reset(mode), text: t("Neue Dateien") }),
+        saved.length ? h("button", { class: "btn", onclick: () => reveal(saved[0]), text: t("Sicherung im Ordner zeigen") }) : null,
         h("button", { class: "btn", onclick: () => copyBefore(mode), text: t("Vorher-Werte kopieren") }),
         R.saveAs(async (kind) => (await api()).transfer_export(kind, resultTable(mode)))));
   }
@@ -242,7 +269,8 @@
       : !s.ready ? (mode === "aendern" ? t("Oben ein neues Datum oder einen Ort angeben.") : "")
         : !n ? t("Nichts zu ändern.")
           : n === 1 ? t("1 Datei wird direkt verändert.") : t("{n} Dateien werden direkt verändert.", { n: fmtNum(n) });
-    return h("div", { class: "tr-foot" }, h("p", { class: "tr-foot-text", role: "status", text }),
+    const bytes = s.ready && !s.reading ? s.files.filter(todo).reduce((sum, f) => sum + (f.size || 0), 0) : 0;
+    return h("div", { class: "tr-foot" }, h("div", {}, h("p", { class: "tr-foot-text", role: "status", text }), backupLine(bytes)),
       h("button", { class: "btn btn-strong", disabled: !s.ready || !n || s.reading || !!s.loading, onclick: () => run(mode),
         text: mode === "viele" ? t("Übertragen") : mode === "google" ? t("Eintragen") : t("Ändern") }));
   }
@@ -330,8 +358,11 @@
       s.withoutCount ? h("p", { class: "tr-hint", text: t("{n} ohne passende JSON-Datei, bleiben unverändert: {names}", { n: fmtNum(s.withoutCount), names }) }) : null];
   }
 
-  // Diese beiden Wege haben kein Rückgängig: gleich beim Öffnen sagen, nicht erst in der Fußleiste
+  // Ohne Sicherung haben diese beiden Wege kein Rückgängig: gleich beim Öffnen sagen, nicht erst in der Fußleiste
   function warning() {
+    if (R.wantsBackup()) {
+      return h("p", { class: "tr-hint ba-warn", text: t("Die gewählten Dateien werden direkt verändert. Vorher legt remmeta neben jeder Datei eine Sicherung an.") });
+    }
     return h("p", { class: "tr-hint ba-warn" }, h("strong", { text: t("Achtung:") }), " ",
       t("Die gewählten Dateien werden direkt verändert, es gibt kein Rückgängig. Am besten zuerst mit Kopien ausprobieren."));
   }
@@ -361,5 +392,5 @@
     await refresh(mode);
   }
 
-  window.remmetaBatch = { view, add, pick, reset, refresh, relabel, busy: () => Object.values(M).some((s) => s.running), _state: M };
+  window.remmetaBatch = { view, add, pick, reset, refresh, relabel, backupLine, reveal, baseName, busy: () => Object.values(M).some((s) => s.running), _state: M };
 })();

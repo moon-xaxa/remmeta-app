@@ -525,6 +525,7 @@ main:focus { outline: none; }
   box-shadow: 0 -8px 20px -16px rgba(0, 0, 0, .35);
 }
 .tr-foot-text { margin: 0; }
+.tr-foot-backup { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 
 /* Ergebnis: Karte wie alle anderen; der Zustand steht im Zeichen vor der Meldung (✓ ◐ ✗) */
 .tr-result { margin: 20px 0 8px; padding: 14px 18px; border-radius: var(--r-card); border: 1px solid var(--rule);

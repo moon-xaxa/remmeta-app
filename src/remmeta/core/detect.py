@@ -6,11 +6,13 @@ unterschieden (``[Content_Types].xml`` bei OOXML, ``mimetype`` bei ODF/EPUB usw.
 
 from __future__ import annotations
 
+import lzma
 import os
 import re
 import struct
 import unicodedata
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -232,13 +234,23 @@ def _isobmff(head: bytes, ext: str) -> FileKind | None:
     return K["mp4"]
 
 
+def _zip_part(zf: zipfile.ZipFile, name: str) -> bytes:
+    """Anfang eines Eintrags; leer, wenn er beschädigt ist (dann entscheiden die Namen der übrigen)."""
+    try:
+        with zf.open(name) as fh:
+            return fh.read(200_000)
+    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError, ValueError, NotImplementedError, EOFError, zlib.error,
+            lzma.LZMAError, struct.error):
+        return b""
+
+
 def _zip_kind(path: Path, ext: str) -> FileKind:
     try:
         with zipfile.ZipFile(path) as zf:
             names = zf.namelist()
             name_set = set(names)
             if "mimetype" in name_set:
-                mt = zf.read("mimetype")[:200].decode("ascii", "replace").strip()
+                mt = _zip_part(zf, "mimetype")[:200].decode("ascii", "replace").strip()
                 if mt == "application/epub+zip":
                     return K["epub"]
                 for key in ("odt", "ods", "odp", "odg"):
@@ -252,7 +264,7 @@ def _zip_kind(path: Path, ext: str) -> FileKind:
             if any(n.lower() == "3d/3dmodel.model" for n in names):
                 return K["3mf"]
             if "[Content_Types].xml" in name_set:
-                ct = zf.read("[Content_Types].xml")[:200_000]
+                ct = _zip_part(zf, "[Content_Types].xml")
                 macro = b"macroEnabled" in ct
                 if "word/document.xml" in name_set or any(n.startswith("word/") for n in names):
                     return K["docm" if macro else "docx"]
@@ -275,8 +287,8 @@ def _zip_kind(path: Path, ext: str) -> FileKind:
             if "META-INF/MANIFEST.MF" in name_set and (ext in K["jar"].extensions or
                                                        any(n.endswith(".class") for n in names)):
                 return K["jar"]
-    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError, ValueError, NotImplementedError):
-        pass
+    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError, ValueError, NotImplementedError, struct.error):
+        pass  # Inhaltsverzeichnis unlesbar: bleibt „ZIP“, der ZIP-Leser meldet den Schaden
     return K["zip"]
 
 

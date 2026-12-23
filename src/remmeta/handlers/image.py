@@ -178,6 +178,8 @@ class ImageHandler:
                 raise CleanError("Die Bilddaten der Kopie weichen vom Original ab – abgebrochen.")
         else:
             self._verify(src, dst, res)
+            if kind.kind == "png" and pngchunks.broken_pixels(cleaned):
+                res.warnings.append("Die Bilddaten sind beschädigt; ob dahinter noch etwas steht, ließ sich nicht prüfen.")
         if opts.paranoid:
             self._paranoid(dst, kind.kind, mod, err, res)
         return res

@@ -129,9 +129,9 @@ def clean_file(src: Path, opts: CleanOptions = CleanOptions(), *, rel_dir: Path 
         rep.error = f"Kopie ließ sich nicht nachprüfen: {e}"
         return rep
     rep.after = metadata_entries(meta)
-    # nur melden, wenn ExifTool das Original noch lesen konnte. MP3/AAC: nackte Frames erkennt es oft nicht (MPEG-2-AAC,
-    # Layer II), dort prüft remmeta selbst Frame für Frame
-    if kind.kind not in ("mp3", "aac") and (broken := _read_errors(meta)) and not _read_errors(first):
+    # Auch melden, wenn ExifTool schon das Original nicht lesen konnte: ungeprüft ist nie „sauber“. Ausnahme MP3/AAC:
+    # nackte Frames erkennt es oft nicht (MPEG-2-AAC, Layer II), dort prüft remmeta selbst Frame für Frame
+    if kind.kind not in ("mp3", "aac") and (broken := _read_errors(meta)):
         rep.warnings.append("ExifTool konnte die Kopie nicht vollständig lesen; die Nachkontrolle ist deshalb "
                             "unvollständig: " + "; ".join(broken))
     left = residual.unexpected(meta)

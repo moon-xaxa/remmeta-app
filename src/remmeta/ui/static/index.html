@@ -137,12 +137,18 @@
         <label class="seg-btn"><input type="radio" name="theme" value="dark"><span>Dunkel</span></label>
       </div>
     </fieldset>
-    <p class="set-note">„System“ übernimmt die Einstellung deines Rechners. Gespeichert werden nur diese beiden Angaben.</p>
+    <p class="set-note">„System“ übernimmt die Einstellung deines Rechners.</p>
+    <fieldset class="set-row">
+      <legend>Übertragen</legend>
+      <label class="check"><input type="checkbox" id="set-backup"> Vor dem Übertragen eine Sicherung anlegen</label>
+      <p class="set-note set-sub">Eine unveränderte Kopie neben der Datei. Gilt auch für „Datum und Ort ändern“ und den Google-Fotos-Export.</p>
+    </fieldset>
     <fieldset class="set-row" id="set-shell" hidden>
       <legend>Rechtsklick im Explorer</legend>
       <label class="check"><input type="checkbox" id="shell-menu"> „Mit remmeta anzeigen“ und „Mit remmeta bereinigen“</label>
       <p class="set-note set-sub">Windows 11 zeigt sie unter „Weitere Optionen anzeigen“ (oder Umschalt + Rechtsklick).</p>
     </fieldset>
+    <p class="set-note">remmeta speichert nur die Angaben in diesem Fenster, nie Dateinamen oder den Verlauf.</p>
     <p class="set-actions"><button type="button" class="btn set-close">Schließen</button></p>
   </div>
 </dialog>

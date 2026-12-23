@@ -5,7 +5,7 @@ Deutsch ist die feste interne Sprache: Gruppennamen, Kategorien und Warnungen st
 
 * ``en.json``: deutscher Text → englischer Text, auch Vorlagen mit Platzhaltern (``"{0} Bytes vor dem {1}"``).
   Fehlt ein Text, erscheint er deutsch; ``scripts/uebersetzung/texte_sammeln.py`` listet die Lücken.
-* ``ui_en.json``: Texte der Oberfläche (HTML/JS), dort übersetzt ``t()`` in ``app.js``.
+* ``ui_en.json``: Texte der Oberfläche (HTML/JS), dort übersetzt ``t()`` in ``app-grund.js``.
 
 Werte aus Dateien dürfen nie verändert werden: Felder von ExifTool, MediaInfo und ffprobe und alle Felder mit freiem
 Text (Person, Titel, Pfad …) bleiben unberührt, ebenso Platzhalter in Anführungszeichen.
@@ -17,6 +17,7 @@ import functools
 import json
 import os
 import re
+import subprocess
 import sys
 from importlib import resources
 from typing import Any
@@ -41,15 +42,11 @@ def system_language() -> str:
 
             return "de" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x07 else "en"
         if sys.platform == "darwin":  # als App gestartet sind LANG und Co. leer
-            import subprocess
-
             out = subprocess.run(["/usr/bin/defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True,
                                  timeout=5).stdout
             m = re.search(r'"?([a-z]{2})', out)
             code = m.group(1) if m else ""
-    except (OSError, AttributeError, ValueError):
-        pass
-    except Exception:  # noqa: BLE001 - die Sprache darf den Start nie verhindern
+    except (OSError, AttributeError, ValueError, subprocess.SubprocessError):  # dann entscheiden LANG und Co.
         pass
     code = code or next((os.environ[k] for k in ("LC_ALL", "LC_MESSAGES", "LANG") if os.environ.get(k)), "")
     return "de" if code.lower().startswith("de") else "en"

@@ -11,7 +11,6 @@ import base64
 import binascii
 import io
 import re
-import zipfile
 from collections import Counter
 from urllib.parse import unquote, urlsplit
 
@@ -22,7 +21,7 @@ from ..base import Context, FileInput, ZIP_ERRORS
 from ..model import RISK_INFO, RISK_WARN, AnalyzerResult
 from ..sensitive import CAT_DEVICE, CAT_HIDDEN, CAT_LINK_ID, CAT_PERSON, CAT_SOFTWARE, CAT_TEXT, CAT_TIME
 from . import vba
-from .docutil import (EMAIL_RE, MAX_XML, add_path, attr, cert_names, find_paths, is_local_target, local, norm_path,
+from .docutil import (EMAIL_RE, MAX_XML, PartsZip, add_path, attr, cert_names, find_paths, is_local_target, local, norm_path,
                       parse_xml, text_of)
 
 G_DOC = "Office-Dokument"
@@ -48,21 +47,18 @@ def _date(v: str | None) -> str:
 
 class _Pkg:
     def __init__(self, path):
-        self.zf = zipfile.ZipFile(path)
+        self.zf = PartsZip(path)
         self.names = [zi.filename for zi in self.zf.infolist() if not zi.is_dir()]
-        self.sizes = {zi.filename: zi.file_size for zi in self.zf.infolist()}
 
     def read(self, name: str, limit: int = MAX_XML) -> bytes:
-        if name not in self.sizes or self.sizes[name] > limit:
-            return b""
-        try:
-            with self.zf.open(name) as fh:
-                return fh.read(limit + 1)[:limit]
-        except ZIP_ERRORS:
-            return b""
+        return self.zf.part(name, limit)
 
     def xml(self, name: str):
-        return parse_xml(self.read(name))
+        data = self.read(name)
+        root = parse_xml(data)
+        if root is None and data:
+            self.zf.broken.append(name)
+        return root
 
     def match(self, pattern: str) -> list[str]:
         rx = re.compile(pattern, re.I)
@@ -102,6 +98,7 @@ class OoxmlDetails:
             self._macros(pkg, r)
             self._signatures(pkg, r)
             self._other_parts(pkg, r)
+            pkg.zf.report(r, G_DOC)
         if self.people:
             r.warnings.append(f"Office: Namen von Kommentar- oder Änderungs-Autoren ({len(self.people)} Person(en))")
         return r
@@ -330,7 +327,7 @@ class OoxmlDetails:
     def _powerpoint(self, pkg: _Pkg, r: AnalyzerResult) -> None:
         hidden = []
         for part in pkg.match(r"ppt/slides/slide\d+\.xml"):
-            head = pkg.read(part, 4096)
+            head = pkg.read(part)[:4096]
             if re.search(rb"<p:sld\b[^>]*\bshow=\"(?:0|false)\"", head):
                 hidden.append(re.search(r"(\d+)\.xml$", part).group(1))
         if hidden:
@@ -485,6 +482,7 @@ class OoxmlDetails:
                 try:
                     der = base64.b64decode(re.sub(r"\s+", "", m.group(1)))
                 except (binascii.Error, ValueError):
+                    pkg.zf.broken.append(part)
                     continue
                 names = cert_names(der, 24)
                 if names:

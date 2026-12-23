@@ -27,17 +27,19 @@ class Job:
     clear_empty: bool = False
     change: Change = Change()  # aendern
     prefer: bool = False  # google
+    backup: bool = False  # vor dem Schreiben eine Sicherung anlegen
 
 
 def job(mode: str, params: dict) -> tuple[Job | None, dict[str, str]]:
     """Eingaben der Oberfläche prüfen. Gibt (Auftrag oder None, Fehler je Eingabefeld) zurück."""
+    backup = params.get("backup") is True
     if mode == "viele":
         src = params.get("source")
         preset = params.get("preset")
-        return (Job(mode, Path(src), preset if preset in PRESETS else "datum", bool(params.get("clear_empty"))), {}) if src \
+        return (Job(mode, Path(src), preset if preset in PRESETS else "datum", bool(params.get("clear_empty")), backup=backup), {}) if src \
             else (None, {"source": "Bitte eine Quelle wählen"})
     if mode == "google":
-        return Job(mode, prefer=bool(params.get("prefer"))), {}
+        return Job(mode, prefer=bool(params.get("prefer")), backup=backup), {}
     errors: dict[str, str] = {}
 
     def value(key: str, parse):
@@ -54,7 +56,7 @@ def job(mode: str, params: dict) -> tuple[Job | None, dict[str, str]]:
     shift = value("shift", parse_shift)
     place = value("place", parse_place)
     change = Change(date, shift, place, params.get("file_times") is not False)
-    return (None if errors or change.nothing else Job("aendern", change=change)), errors
+    return (None if errors or change.nothing else Job("aendern", change=change, backup=backup)), errors
 
 
 @dataclass
@@ -103,7 +105,7 @@ class Batch:
 
     def run(self, path: str | Path, j: Job) -> tuple[TransferPlan, TransferResult]:
         plan = self.plan(path, j, fresh=True)
-        res = apply_plan(plan, et=self.et)
+        res = apply_plan(plan, et=self.et, backup=j.backup)
         self._cache.pop(str(Path(path).absolute()), None)
         return plan, res
 
@@ -115,4 +117,4 @@ def result_dict(plan: TransferPlan, res: TransferResult) -> dict:
         "partial" if res.ok or res.partial else "fail"
     bad = [f"{r.label}: {r.result}" for r in plan.rows if r.selected and r.status in ("fail", "partial")]
     return overview(plan) | {"status": status, "message": res.message, "problems": res.errors + [b for b in bad if not res.errors],
-                             "notes": res.notes, "warnings": res.warnings}
+                             "notes": res.notes, "warnings": res.warnings} | ({"backup": str(res.backup)} if res.backup else {})

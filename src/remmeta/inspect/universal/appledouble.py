@@ -6,6 +6,8 @@ import datetime as dt
 import plistlib
 import struct
 
+from ..base import PLIST_ERRORS
+
 APPLEDOUBLE_MAGIC = 0x00051607
 APPLESINGLE_MAGIC = 0x00051600
 _ENTRY_NAMES = {1: "Daten-Fork", 2: "Resource-Fork", 3: "Echter Name", 4: "Kommentar", 8: "Datumsangaben",
@@ -59,8 +61,12 @@ def _parse_attr_block(data: bytes, p: int, end: int) -> dict[str, bytes]:
 def _plist_value(raw: bytes):
     try:
         return plistlib.loads(raw)
-    except Exception:
+    except PLIST_ERRORS:  # die Aufrufer zeigen dann die rohen Bytes
         return None
+
+
+def _list_text(value, raw: bytes) -> str:
+    return repr(raw[:200]) if value is None else ", ".join(map(str, value)) if isinstance(value, list) else str(value)
 
 
 def describe_xattr(name: str, raw: bytes) -> tuple[str, str, bool]:
@@ -83,10 +89,10 @@ def describe_xattr(name: str, raw: bytes) -> tuple[str, str, bool]:
         return txt, "Download-Markierung: womit und wann die Datei aus dem Internet kam", True
     if name == "com.apple.metadata:kMDItemDownloadedDate":
         v = _plist_value(raw)
-        return (", ".join(map(str, v)) if isinstance(v, list) else str(v)), "Download-Zeitpunkt", True
+        return _list_text(v, raw), "Download-Zeitpunkt", True
     if name == "com.apple.metadata:_kMDItemUserTags":
         v = _plist_value(raw)
-        return (", ".join(map(str, v)) if isinstance(v, list) else str(v)), "Finder-Tags", False
+        return _list_text(v, raw), "Finder-Tags", False
     if name.startswith("com.apple.metadata:"):
         v = _plist_value(raw)
         return (str(v)[:500] if v is not None else raw[:200].hex()), "Spotlight-Metadaten", True

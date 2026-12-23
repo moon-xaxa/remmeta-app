@@ -385,7 +385,7 @@ def overview(plan: TransferPlan) -> dict:
 
 def _fs_differs(plan: TransferPlan, r: Row) -> bool:
     now = getattr(plan.target.fs, r.fs_which) if plan.target.fs else None
-    return now is None or abs(now - r.fs_value) > filetimes.tolerance_ns(plan.target.path, r.fs_which)
+    return now is None or abs(now - r.fs_value) > filetimes.NS // 1000  # streng: auch 1 s ist eine gewünschte Änderung
 
 
 __all__ = ["Change", "edit_plan", "takeout_plan", "overview", "parse_shift", "parse_when", "parse_zone", "parse_place"]

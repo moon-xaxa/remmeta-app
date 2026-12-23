@@ -11,12 +11,12 @@ werden nicht hochgeladen.
 | Bereinigen | Übertragen |
 |---|---|
 | ![Bereinigte Dateien](bilder/bereinigen-de.png) | ![Aufnahmedatum übertragen](bilder/uebertragen-de.png) |
-| Legt eine Kopie ohne persönliche Metadaten an. Das Original bleibt unverändert. | Kopiert Datum, Ort und Gerät auf andere Dateien oder ändert sie von Hand. Die gewählten Dateien werden dabei direkt verändert. |
+| Legt eine Kopie ohne persönliche Metadaten an. Das Original bleibt unverändert. | Kopiert Datum, Ort und Gerät auf andere Dateien oder ändert sie von Hand. Die gewählten Dateien werden dabei direkt verändert; vorher wird daneben eine Sicherung angelegt. |
 
 ## Was du einstellen kannst
 
 - **Bereinigen:** Speicherort der Kopien, neutrale Dateinamen, neutrales Dateidatum, besonders gründlicher Modus für Bilder
-- **Übertragen:** welche Angaben kopiert werden
+- **Übertragen:** welche Angaben kopiert werden, vorher sichern an oder aus
 - **Programm:** Deutsch oder Englisch, hell oder dunkel, Rechtsklick-Menü im Explorer (Windows)
 - **Berichte:** in jedem Bereich als HTML, JSON oder Text speichern
 
@@ -53,9 +53,9 @@ Mach das nur mit einer Datei von dieser Seite. Zum Prüfen vergleichst du die Pr
 Download:
 
 ```
-Windows (PowerShell):  Get-FileHash .\remmeta-0.1.2-windows-x64.zip
-macOS:                 shasum -a 256 remmeta-0.1.2-macos-arm64.zip
-Linux:                 sha256sum remmeta-0.1.2-linux-x64.tar.xz
+Windows (PowerShell):  Get-FileHash .\remmeta-0.1.3-windows-x64.zip
+macOS:                 shasum -a 256 remmeta-0.1.3-macos-arm64.zip
+Linux:                 sha256sum remmeta-0.1.3-linux-x64.tar.xz
 ```
 
 Smart App Control kann trotzdem einzelne mitgelieferte Programme sperren. remmeta sagt dir dann, welcher Teil des
@@ -93,7 +93,8 @@ Ergebnisses fehlt.
   nur unter Windows 11.
 - **macOS** 15 oder neuer auf einem Mac mit Apple-Chip (M1 oder neuer). Intel-Macs gehen nicht.
 - **Linux** x86-64 mit glibc 2.34 oder neuer (zum Beispiel Ubuntu 22.04, Debian 12) und Perl, das meist schon installiert
-  ist. Bisher nur automatisch unter Ubuntu getestet, noch nicht im Alltag.
+  ist. Automatisch getestet unter Ubuntu, Debian, Fedora, Arch Linux und openSUSE (X11 und Wayland), aber noch nicht im
+  Alltag.
 
 Zum Entfernen löschst du den Ordner oder die App. Hast du unter Windows das Rechtsklick-Menü eingeschaltet, schalte es
 vorher in den Einstellungen aus.

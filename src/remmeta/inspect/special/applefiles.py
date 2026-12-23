@@ -16,7 +16,7 @@ import zlib
 from typing import Any
 
 from .. import fmt
-from ..base import Context, FileInput, ZIP_ERRORS
+from ..base import PLIST_ERRORS, ZIP_ERRORS, Context, FileInput
 from ..model import RISK_INFO, RISK_WARN, AnalyzerResult
 from ..sensitive import CAT_DEVICE_ID, CAT_HIDDEN, CAT_LINK_ID, CAT_PERSON, CAT_SOFTWARE, CAT_TEXT, CAT_TIME
 from .docutil import EMAIL_RE, add_path, cert_names, find_paths, user_of_path
@@ -139,8 +139,9 @@ def parse_ds_store(b: bytes) -> tuple[list[dict], list[dict]]:
                 p = rec[1]
             if right:
                 stack.append(right)
+        whole = True
     except (ValueError, struct.error, KeyError, IndexError):
-        pass
+        whole = False
     found: list[dict] = []
     limit = min(len(b), 8 << 20)
     pos = 4
@@ -151,7 +152,7 @@ def parse_ds_store(b: bytes) -> tuple[list[dict], list[dict]]:
             continue
         found.append(rec[0])
         pos = rec[1]
-    return live, found
+    return live, found, whole
 
 
 class DsStore:
@@ -163,12 +164,15 @@ class DsStore:
     def analyze(self, f: FileInput, ctx: Context) -> AnalyzerResult:
         r = AnalyzerResult()
         b = bytes(f.data[:16 << 20])
-        live, found = parse_ds_store(b)
+        live, found, whole = parse_ds_store(b)
         names = list(dict.fromkeys(x["name"] for x in live if x["name"] != "."))
         all_names = list(dict.fromkeys(x["name"] for x in found if x["name"] != "."))
         gone = [n for n in all_names if n not in names]
         r.add(G_DS, "Einträge", f"{fmt.num(len(names))} Datei-/Ordnernamen",
               note="der Finder merkt sich Einstellungen für jeden Namen im Ordner")
+        if not whole:
+            r.add(G_DS, "Hinweis", "Verzeichnis nicht vollständig lesbar: aktuelle Namen können hier als gelöscht "
+                                   "erscheinen")
         for n in names[:300]:
             r.add(G_DS, "Name im Ordner", n, risk=RISK_WARN, cat=CAT_TEXT,
                   note="Datei oder Unterordner, der beim letzten Öffnen im Finder dort lag")
@@ -355,7 +359,7 @@ def _decode_nested(raw: bytes) -> Any:
         try:
             data = attempt(raw)
             return plistlib.loads(data)
-        except Exception:  # noqa: BLE001 - verschiedene Formate ausprobieren
+        except (zlib.error, *PLIST_ERRORS):  # Format ausprobieren; passt keines, sagt es der Aufrufer
             continue
     return None
 
@@ -397,6 +401,9 @@ class PlistExtras:
             nested = _decode_nested(data["adjustmentData"]) if isinstance(data["adjustmentData"], bytes) else None
             for k, v in _flatten(nested)[:60] if nested is not None else []:
                 r.add(G_PL, f"Bearbeitung: {k}", v)
+            if nested is None and isinstance(data["adjustmentData"], bytes):
+                r.add(G_PL, "Bearbeitungsdaten", f"{fmt.size(len(data['adjustmentData']))} in einem eigenen Format des "
+                                                 "Programms, nicht ausgewertet")
         if isinstance(data, dict) and data.get("$archiver") == "NSKeyedArchiver":
             strings = [x for x in data.get("$objects", []) if isinstance(x, str) and x != "$null"]
             r.add(G_PL, "Archiv (NSKeyedArchiver)", f"{fmt.num(len(strings))} Texte",
@@ -502,12 +509,17 @@ class IworkDetails:
             return r
         with zf:
             names = set(zf.namelist())
+            broken: list[str] = []
+            big: list[str] = []
 
             def read(n: str, limit: int = 32 << 20) -> bytes:
                 try:
-                    zi = zf.getinfo(n)
-                    return zf.read(n) if zi.file_size <= limit else b""
+                    if zf.getinfo(n).file_size > limit:
+                        big.append(n)
+                        return b""
+                    return zf.read(n)
                 except ZIP_ERRORS:
+                    broken.append(n)
                     return b""
 
             if "Metadata/DocumentIdentifier" in names:
@@ -519,7 +531,8 @@ class IworkDetails:
                     continue
                 try:
                     data = plistlib.loads(read(n))
-                except Exception:  # noqa: BLE001
+                except PLIST_ERRORS:
+                    broken.append(n)
                     continue
                 if isinstance(data, list):
                     for v in data[:50]:
@@ -535,6 +548,7 @@ class IworkDetails:
                 try:
                     text = iwa_payload(read(n)).decode("utf-8", "replace")
                 except ValueError:
+                    broken.append(n)
                     continue
                 for p in find_paths(text, 10):
                     if p not in paths and (user_of_path(p) or p.startswith("file:")):
@@ -549,6 +563,8 @@ class IworkDetails:
                       note="z. B. von Kommentaren, Zusammenarbeit oder Links")
             if any(n.startswith("preview") for n in names):
                 r.add(G_IW, "Vorschaubild", "vorhanden (wird mit untersucht)", risk=RISK_INFO)
+            r.unread(G_IW, [n for n in broken if n not in big])
+            r.unread(G_IW, big, too_big=True)
         return r
 
 
@@ -564,11 +580,12 @@ class MobileProvision:
         r = AnalyzerResult()
         b = bytes(f.data)
         start, end = b.find(b"<?xml"), b.find(b"</plist>")
-        if start < 0 or end < 0:
-            return r
         try:
-            data = plistlib.loads(b[start:end + 8])
-        except Exception:  # noqa: BLE001
+            data = plistlib.loads(b[start:end + 8] if 0 <= start < end else b"")
+            if not isinstance(data, dict):
+                raise ValueError("kein Verzeichnis")
+        except PLIST_ERRORS:
+            r.unread(G_PROV, ["plist"])
             return r
         for key, label, risk, cat in (("Name", "Name", RISK_INFO, ""), ("AppIDName", "App", RISK_INFO, ""),
                                       ("TeamName", "Team (Entwickler)", RISK_WARN, CAT_PERSON),
@@ -614,12 +631,12 @@ def parse_codesign(blob: bytes) -> dict:
             elif m == 0xFADE7171:  # Entitlements (XML-plist)
                 try:
                     res["entitlements"] = plistlib.loads(sub[8:])
-                except Exception:  # noqa: BLE001
-                    pass
+                except PLIST_ERRORS:
+                    res["broken"] = ["Entitlements"]
             elif m == 0xFADE0B01:  # CMS-Signatur
                 res["certs"] = cert_names(sub[8:], 24)
     except (struct.error, ValueError):
-        pass
+        res["broken"] = [*res.get("broken", []), "SuperBlob"]  # so heißt die ganze Signatur bei Apple
     return res
 
 
@@ -636,8 +653,9 @@ def codesign_fields(r: AnalyzerResult, info: dict, prefix: str = "") -> None:
         r.add(G_SIGN, prefix + "Zertifikat", "; ".join(certs), risk=RISK_WARN if any(
             "Developer ID" in c or "Apple Development" in c or "Mac Developer" in c for c in certs) else RISK_INFO,
             cat=CAT_PERSON, note="„Developer ID Application: Name (Team)“ nennt den Entwickler oder die Firma")
-    else:
+    elif "SuperBlob" not in info.get("broken", ()):
         r.add(G_SIGN, prefix + "Zertifikat", "keins (ad hoc signiert)" if info.get("identifier") else "keins")
+    r.unread(G_SIGN, info.get("broken", ()))
     ent = info.get("entitlements")
     if isinstance(ent, dict) and ent:
         r.add(G_SIGN, prefix + "Berechtigungen", ", ".join(list(ent)[:30]))
@@ -700,8 +718,8 @@ class IcnsDetails:
                     pl = plistlib.loads(bytes(b[pos + 8:pos + n]))
                     for k, v in _flatten(pl, limit=20):
                         r.add("ICNS-Symbol", f"Info: {k}", v)
-                except Exception:  # noqa: BLE001
-                    pass
+                except PLIST_ERRORS:
+                    r.unread("ICNS-Symbol", ["info"])
             pos += n
         if kinds:
             r.add("ICNS-Symbol", "Bilder", ", ".join(kinds))

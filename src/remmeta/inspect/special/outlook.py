@@ -19,7 +19,6 @@ import re
 import struct
 import uuid
 
-import olefile
 
 from .. import fmt
 from ..base import Context, FileInput
@@ -27,7 +26,7 @@ from ..model import RISK_INFO, RISK_WARN, AnalyzerResult
 from ..sensitive import CAT_LINK_ID, CAT_PERSON, CAT_TEXT, CAT_TIME
 from . import mail
 from .docutil import EMAIL_RE, add_child, add_path, user_of_path
-from .ole import _PROGID_EXT, parse_compobj
+from .ole import _PROGID_EXT, OleFile, parse_compobj
 from .olewrite import TooLarge, build_ole
 
 G_MSG = "Outlook-Nachricht (MSG)"
@@ -115,17 +114,9 @@ def _codec(cp: int | None) -> str:
         return "cp1252"
 
 
-def _read(ole: olefile.OleFileIO, path: str, limit: int = MAX_STREAM) -> bytes:
-    try:
-        with ole.openstream(path) as fh:
-            return fh.read(limit)
-    except (OSError, ValueError, IndexError, struct.error):
-        return b""
-
-
-def read_nameid(ole: olefile.OleFileIO) -> dict[int, tuple[str, str | int]]:
+def read_nameid(ole: OleFile) -> dict[int, tuple[str, str | int]]:
     """Benannte Eigenschaften: Nummer (ab 0x8000) → (Eigenschaftssatz, Name oder Nummer)."""
-    guids, entries, strings = (_read(ole, f"{NAMEID}/__substg1.0_000{n}0102", 16 << 20) for n in (2, 3, 4))
+    guids, entries, strings = (ole.read_stream(f"{NAMEID}/__substg1.0_000{n}0102", 16 << 20) for n in (2, 3, 4))
     out: dict[int, tuple[str, str | int]] = {}
     for i in range(min(len(entries) // 8, 0x7FFF)):
         nid, idx = struct.unpack_from("<II", entries, i * 8)
@@ -151,7 +142,7 @@ def read_nameid(ole: olefile.OleFileIO) -> dict[int, tuple[str, str | int]]:
 class MapiObject:
     """Eigenschaften einer Nachricht, eines Empfängers oder Anhangs (Ablage ``prefix`` in der MSG-Datei)."""
 
-    def __init__(self, ole: olefile.OleFileIO, streams: list[list[str]], prefix: tuple[str, ...], header: int,
+    def __init__(self, ole: OleFile, streams: list[list[str]], prefix: tuple[str, ...], header: int,
                  codec: str = ""):
         self.ole = ole
         self.prefix = prefix
@@ -179,7 +170,7 @@ class MapiObject:
         self.codec = codec or _codec(self.int(0x3FFD) or self.int(0x3FDE))
 
     def _read(self, path: str, limit: int = MAX_STREAM) -> bytes:
-        return _read(self.ole, path, limit)
+        return self.ole.read_stream(path, limit)
 
     def ids(self) -> set[int]:
         return set(self.fixed) | set(self.var) | set(self.multi)
@@ -395,7 +386,7 @@ def _html_checks(r: AnalyzerResult, html: bytes) -> None:
         r.warnings.append("E-Mail enthält Zählpixel (Lesebestätigung ohne Nachfrage)")
 
 
-def _recipients(r: AnalyzerResult, ole: olefile.OleFileIO, streams: list[list[str]], prefix: tuple[str, ...],
+def _recipients(r: AnalyzerResult, ole: OleFile, streams: list[list[str]], prefix: tuple[str, ...],
                 codec: str) -> None:
     tops = sorted({tuple(s[:len(prefix) + 1]) for s in streams
                    if len(s) > len(prefix) + 1 and tuple(s[:len(prefix)]) == prefix
@@ -517,7 +508,7 @@ def _rest(r: AnalyzerResult, m: MapiObject, names: dict[int, tuple[str, str | in
             r.add(G_MORE, label, value[:1000], risk=RISK_INFO if pid >= 0x8000 else "")
 
 
-def _attachments(f: FileInput, ctx: Context, r: AnalyzerResult, ole: olefile.OleFileIO, streams: list[list[str]],
+def _attachments(f: FileInput, ctx: Context, r: AnalyzerResult, ole: OleFile, streams: list[list[str]],
                  prefix: tuple[str, ...], codec: str, signed: bool) -> None:
     tops = sorted({tuple(s[:len(prefix) + 1]) for s in streams
                    if len(s) > len(prefix) + 1 and tuple(s[:len(prefix)]) == prefix
@@ -564,12 +555,12 @@ def _attachments(f: FileInput, ctx: Context, r: AnalyzerResult, ole: olefile.Ole
         r.add(G_ATT, "Weitere Anhänge", str(len(tops) - MAX_LIST))
 
 
-def _collect(ole: olefile.OleFileIO, streams: list[list[str]], sub: tuple[str, ...]) -> dict[str, bytes]:
-    return {"/".join(s[len(sub):]): _read(ole, "/".join(s)) for s in streams
+def _collect(ole: OleFile, streams: list[list[str]], sub: tuple[str, ...]) -> dict[str, bytes]:
+    return {"/".join(s[len(sub):]): ole.read_stream("/".join(s)) for s in streams
             if tuple(s[:len(sub)]) == sub and len(s) > len(sub)}
 
 
-def _embedded_msg(f: FileInput, ctx: Context, r: AnalyzerResult, ole: olefile.OleFileIO, streams: list[list[str]],
+def _embedded_msg(f: FileInput, ctx: Context, r: AnalyzerResult, ole: OleFile, streams: list[list[str]],
                   sub: tuple[str, ...], name: str, i: int) -> None:
     """Eingebettete Nachricht als eigenständige .msg herauslösen (Kopf auf 32 Bytes, Namenstabelle der Hülle)."""
     data = _collect(ole, streams, sub)
@@ -578,7 +569,7 @@ def _embedded_msg(f: FileInput, ctx: Context, r: AnalyzerResult, ole: olefile.Ol
     data[PROPS] = data[PROPS][:24] + b"\x00" * 8 + data[PROPS][24:]
     for s in streams:
         if s[0] == NAMEID and len(s) == 2:
-            data["/".join(s)] = _read(ole, "/".join(s))
+            data["/".join(s)] = ole.read_stream("/".join(s))
     try:
         raw = build_ole(data, {"": MSG_CLSID})
     except TooLarge:
@@ -588,7 +579,7 @@ def _embedded_msg(f: FileInput, ctx: Context, r: AnalyzerResult, ole: olefile.Ol
     add_child(f, ctx, r.children, f"{stem or 'nachricht'}.msg", raw, "Outlook-Anhang (eingebettete Nachricht)")
 
 
-def _embedded_ole(f: FileInput, ctx: Context, r: AnalyzerResult, ole: olefile.OleFileIO, streams: list[list[str]],
+def _embedded_ole(f: FileInput, ctx: Context, r: AnalyzerResult, ole: OleFile, streams: list[list[str]],
                   sub: tuple[str, ...], name: str, i: int) -> None:
     data = _collect(ole, streams, sub)
     clsids = {"": ole.getclsid("/".join(sub))}
@@ -612,9 +603,9 @@ class MsgDetails:
     def analyze(self, f: FileInput, ctx: Context) -> AnalyzerResult:
         r = AnalyzerResult()
         try:
-            ole = olefile.OleFileIO(str(f.path))
+            ole = OleFile(str(f.path))
         except (OSError, ValueError, IndexError, struct.error):
-            return r
+            return r  # meldet schon OleDetails
         with ole:
             if not ole.exists(PROPS):
                 return r

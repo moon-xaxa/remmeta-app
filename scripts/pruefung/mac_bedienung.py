@@ -103,11 +103,12 @@ def scenario() -> None:
         js("document.querySelector('#open-settings').click()")
         js(f"document.querySelector('input[name=theme][value={want}]').click()")
         js("document.querySelector('input[name=language][value=en]').click()")
+        js("document.querySelector('#set-backup').click()")
         time.sleep(1.5)
         results["darstellung"] = js("document.documentElement.dataset.theme") == want
         results["sprache"] = js("document.querySelector('#set-title').textContent") == "Settings"
         saved = json.loads((OUT / "einstellungen" / "settings.json").read_text("utf-8"))
-        results["gespeichert"] = saved == {"language": "en", "theme": want}
+        results["gespeichert"] = saved == {"language": "en", "theme": want, "backup": "off"}
         shot("einstellungen")
         js("document.querySelector('.set-close').click()")
 

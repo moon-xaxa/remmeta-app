@@ -12,7 +12,7 @@ import pytest
 from PIL import Image, ImageCms
 
 from remmeta import cli
-from remmeta.core.pipeline import CLEAN, ERROR, UNSUPPORTED, CleanOptions, clean_file
+from remmeta.core.pipeline import CLEAN, ERROR, HINTS, UNSUPPORTED, CleanOptions, clean_file
 
 MARK = b"KANARIE_Erika_Mustermann"
 
@@ -147,3 +147,27 @@ def test_unwritable_report_is_an_error_not_a_traceback(tmp_path, capsys):
     path.write_bytes(_save("JPEG"))
     assert cli.main(["clean", str(path), "--report", str(tmp_path / "fehlt" / "r.json")]) == 2
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_unreadable_copy_is_never_clean(tmp_path: Path, exiftool, monkeypatch) -> None:
+    """ExifTool konnte schon das Original nicht lesen: Früher hieß die Kopie trotzdem „sauber“."""
+    from remmeta.core import pipeline
+
+    src = tmp_path / "a.png"
+    Image.new("RGB", (4, 4)).save(src)
+    monkeypatch.setattr(pipeline, "_read", lambda et, path, kind: {"ExifTool:Error": "File format error"})
+    rep = pipeline.clean_file(src, et=exiftool)
+    assert rep.status == HINTS and "Nachkontrolle" in rep.warnings[0]
+
+
+def test_png_with_broken_pixels_says_so(tmp_path: Path, exiftool) -> None:
+    """Falsche Prüfsumme der Bilddaten: Das Bild öffnet sich, ihr Ende (und was dahinter steht) ist aber unklar."""
+    def chunk(t: bytes, d: bytes) -> bytes:
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+
+    pixels = zlib.compress(b"\0" * (1 + 8 * 3) * 8)[:-4] + b"\1\2\3\4" + b"RMCANARY"
+    src = tmp_path / "a.png"
+    src.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0)) +
+                    chunk(b"IDAT", pixels) + chunk(b"IEND", b""))
+    rep = clean_file(src, et=exiftool)
+    assert rep.status == HINTS and any("Bilddaten sind beschädigt" in w for w in rep.warnings), rep.warnings

@@ -54,6 +54,8 @@ class OdfDetails:
             self._settings(pkg, r)
             self._versions(pkg, r)
             self._macros(pkg, r)
+            if b"encryption-data" not in manifest:  # sonst ist alles „nicht lesbar“, und das steht schon oben
+                pkg.zf.report(r, G_DOC)
             if any(n.startswith("Thumbnails/") for n in pkg.names):
                 r.add(G_DOC, "Vorschaubild", "Thumbnails/thumbnail.png", risk=RISK_INFO,
                       note="Bild der ersten Seite beim letzten Speichern (wird mit untersucht)")
@@ -202,6 +204,7 @@ class OdfDetails:
                 try:
                     raw = base64.b64decode(val[:200_000])
                 except (binascii.Error, ValueError):
+                    r.unread(G_DOC, ["PrinterSetup"])
                     continue
                 words = [w.decode("latin-1") for w in re.findall(rb"[\x20-\x7e]{4,}", raw[:4096])]
                 if words:

@@ -61,3 +61,38 @@ test("viele Ziele: Fehler der Vorschau erscheint und verschwindet nach einem erf
   await p.B.refresh("viele");
   assert.doesNotMatch(p.root.textContent, /kaputt/);
 });
+
+test("Sicherung: umschalten vor dem Start; ein laufender Vorgang behält, was beim Start galt", async () => {
+  const used = [], first = later();
+  const p = page({ batch_add: async (paths) => ({ files: paths.map((path) => ({ path, name: path, size: 5 })), skipped: 0, backups: 0 }),
+    batch_preview: async (_m, paths) => rows(paths),
+    batch_apply: async (_m, path, params) => { used.push([path, params.backup]); if (path === "z1") await first.promise;
+      return JSON.stringify({ status: "ok", problems: [], notes: [], backup: params.backup ? `C:\\x\\${path}_remmeta-backup.jpg` : "" }); } });
+  await p.T.setFile("source", "quelle");
+  await p.T.setTargets(["z1", "z2"]); await settle();
+  assert.match(p.root.textContent, /Es wird keine Sicherung angelegt/);
+  p.button("Sicherung einschalten")[0].on.click(); await settle();
+  assert.match(p.root.textContent, /neben jeder Datei eine Sicherung an \(zusammen 10\)/);
+  p.button("Übertragen")[0].on.click(); await settle();
+  p.settings.backup = "off";
+  first.done(); await settle();
+  assert.deepEqual(used, [["z1", true], ["z2", true]]);
+  assert.match(p.root.textContent, /2 Sicherungen liegen neben den Dateien/);
+  assert.equal(p.button("Sicherung im Ordner zeigen").length, 1);
+});
+
+test("Sicherung: ein Ziel", async () => {
+  const sent = [];
+  const plan1 = JSON.stringify({ rows: [{ key: "a", label: "A", group: "a", available: true, writable: true, actions: [] }], hints: [],
+    presets: { datum: ["a"] }, preset_labels: { datum: "Datum" } });
+  const p = page({ transfer_plan: async () => plan1, transfer_apply: async (sel) => { sent.push(sel.backup);
+    return JSON.stringify({ rows: [], hints: [], result: { exit: 0, message: "Fertig", backup: sel.backup ? "/x/b_remmeta-backup.jpg" : "" } }); } });
+  for (const [backup, note] of [["on", /Eine Sicherung liegt neben der Datei: b_remmeta-backup\.jpg/], ["off", /einzige Aufzeichnung/]]) {
+    p.settings.backup = backup;
+    await p.T.setFile("source", "quelle");
+    await p.T.setFile("target", "ziel"); await settle();
+    p.button("Übertragen")[0].on.click(); await settle();
+    assert.match(p.root.textContent, note);
+  }
+  assert.deepEqual(sent, [true, false]);
+});

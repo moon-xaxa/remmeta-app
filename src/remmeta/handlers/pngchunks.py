@@ -68,8 +68,9 @@ def _neutral_name(ctype: bytes, chunk: bytes) -> bytes:
     return chunk if name == want or not sep else _chunk(ctype, want + b"\0" + rest)
 
 
-def _idat_tail(data: bytes, chunks: list[tuple[bytes, int, int]]) -> int:
-    """Bytes hinter dem Ende der komprimierten Bilddaten (liest kein Programm)."""
+def _idat_tail(data: bytes, chunks: list[tuple[bytes, int, int]]) -> int | None:
+    """Bytes hinter dem Ende der komprimierten Bilddaten (liest kein Programm). None: Bilddaten beschädigt, ihr Ende
+    ist nicht zu finden."""
     z = zlib.decompressobj()
     tail = 0
     for ctype, start, end in chunks:
@@ -84,9 +85,14 @@ def _idat_tail(data: bytes, chunks: list[tuple[bytes, int, int]]) -> int:
                 z.decompress(buf, 1 << 20)
                 buf = z.unconsumed_tail
         except zlib.error:
-            return 0  # beschädigt: nicht anfassen, der Pixelvergleich entscheidet
+            return None  # nicht anfassen; der Bild-Handler meldet es
         tail += len(z.unused_data)
     return tail
+
+
+def broken_pixels(data: bytes) -> bool:
+    """Bilddaten beschädigt? Dann ist ungeprüft, ob dahinter noch etwas steht."""
+    return _idat_tail(data, scan(data)[0]) is None
 
 
 def rebuild(data: bytes) -> tuple[bytes, list[str]]:
@@ -94,7 +100,7 @@ def rebuild(data: bytes) -> tuple[bytes, list[str]]:
     chunks, end = scan(data)
     out = bytearray(SIG)
     dropped: list[str] = []
-    tail = _idat_tail(data, chunks)
+    tail = _idat_tail(data, chunks) or 0
     left = sum(e - s - 12 for c, s, e in chunks if c == b"IDAT") - tail
     if tail:
         dropped.append(f"Daten hinter den Bilddaten ({tail} Bytes)")

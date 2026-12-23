@@ -6,6 +6,7 @@ H.265 über libkvazaar), übertragen, Ziel neu einlesen und vergleichen.
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import io
 import json
@@ -187,13 +188,12 @@ def test_mov_to_handbrake_mp4_datum(pair):
     assert "Keys:GPSCoordinates" not in raw_dst  # Ort ist nicht in „Nur Datum“
 
     # Dateidaten wie die Quelle
-    tol = filetimes.tolerance_ns(dst, "modified")
-    assert T_CREATED is None or abs(t.created - T_CREATED) <= tol
-    assert abs(t.modified - T_MODIFIED) <= tol
+    assert T_CREATED is None or filetimes.matches(t.created, T_CREATED, "created")
+    assert filetimes.matches(t.modified, T_MODIFIED, "modified")
     # Zugriff: genau der Wert, den remmeta vor dem ersten Lesen an der Quelle vorgefunden hat (der Test selbst hat die
     # Quelle für die Prüfsumme schon gelesen, das ändert unter NTFS deren Zugriffszeit)
     want_access = plan.row("datei_zugriff").fs_value
-    assert abs(t.accessed - want_access) <= filetimes.tolerance_ns(dst, "accessed")
+    assert filetimes.matches(t.accessed, want_access, "accessed")
 
     # Ziel gültig, Quelle unverändert
     assert _streams(dst) == streams and abs(_duration(dst) - dur) < 0.1
@@ -370,9 +370,9 @@ def test_unwritable_target_gets_only_file_times(pair, tmp_path, kind):
     assert ("datei_erstellt" in _status(plan)) == filetimes.can_set_created()
     assert res.exit_code == 0 and not res.written and res.times_set
     assert _sha(dst) == sha
-    assert abs(t.modified - T_MODIFIED) <= filetimes.tolerance_ns(dst, "modified")
+    assert filetimes.matches(t.modified, T_MODIFIED, "modified")
     # Die Quelle wurde vorher nicht gelesen: ihre Zugriffszeit muss erfasst sein, bevor remmeta sie öffnet
-    assert abs(t.accessed - T_ACCESSED) <= filetimes.tolerance_ns(dst, "accessed")
+    assert filetimes.matches(t.accessed, T_ACCESSED, "accessed")
 
 
 def _mini_pdf(path: Path) -> Path:
@@ -493,8 +493,8 @@ def test_file_times_suggestion_and_mode_aufnahme(pair):
     plan, res = _transfer(src, dst, "datum", fs_mode="aufnahme")
     want = 1714972089 * NS  # 06.05.2024 05:08:09 UTC
     t = filetimes.read(dst)
-    assert T_CREATED is None or abs(t.created - want) <= filetimes.tolerance_ns(dst, "created")
-    assert abs(t.modified - want) <= filetimes.tolerance_ns(dst, "modified")
+    assert T_CREATED is None or filetimes.matches(t.created, want, "created")
+    assert filetimes.matches(t.modified, want, "modified")
 
 
 def test_cli_probe_json(pair, capsys):
@@ -510,15 +510,27 @@ def test_cli_probe_json(pair, capsys):
     assert _sha(dst) == sha
 
 
+def test_filetimes_matches_coarse_filesystems():
+    """USB-Sticks und SD-Karten runden: kein Fehler. Auf genauen Dateisystemen bleibt der Vergleich streng."""
+    t = 1_600_000_001 * NS + 123_456_700
+    assert filetimes.matches(t, t, "modified") and not filetimes.matches(t + 5_000_000, t, "modified")
+    for stored in (1_600_000_002 * NS, 1_600_000_000 * NS, 1_600_000_001 * NS + 120_000_000):  # 2 s auf, ab; 10 ms
+        assert filetimes.matches(stored, t, "modified")
+    assert not filetimes.matches(1_600_000_004 * NS, t, "modified")
+    midnight = int(dt.datetime(2020, 9, 13).timestamp()) * NS  # FAT: vom Zugriff nur der Tag
+    wanted = int(dt.datetime(2020, 9, 13, 17, 5, 9).timestamp()) * NS
+    assert filetimes.matches(midnight, wanted, "accessed") and not filetimes.matches(midnight, wanted, "modified")
+
+
 def test_filetimes_roundtrip(tmp_path):
     p = tmp_path / "zeiten.bin"
     p.write_bytes(b"x")
     filetimes.set_times(p, created=T_CREATED, modified=T_MODIFIED, accessed=T_ACCESSED)
     t = filetimes.read(p)
-    assert abs(t.modified - T_MODIFIED) <= filetimes.tolerance_ns(p, "modified")
-    assert abs(t.accessed - T_ACCESSED) <= filetimes.tolerance_ns(p, "accessed")
+    assert filetimes.matches(t.modified, T_MODIFIED, "modified")
+    assert filetimes.matches(t.accessed, T_ACCESSED, "accessed")
     if filetimes.can_set_created():
-        assert abs(t.created - T_CREATED) <= filetimes.tolerance_ns(p, "created")
+        assert filetimes.matches(t.created, T_CREATED, "created")
 
 
 

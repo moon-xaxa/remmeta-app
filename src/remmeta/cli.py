@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import warnings
 
@@ -67,6 +68,31 @@ def _iter_files(paths: list[str]):
             yield from sorted(x for x in p.rglob("*") if x.is_file())
         else:
             yield p
+
+
+def _backup(args: argparse.Namespace) -> bool:
+    """Vor dem Schreiben sichern? Ohne Angabe gilt die gespeicherte Einstellung."""
+    from .core.settings import load
+
+    return load()["backup"] == "on" if args.sicherung is None else args.sicherung
+
+
+def _targets(args: argparse.Namespace, paths: list[str]) -> list:
+    """Dateien zum Ändern, ohne Sicherungen aus einem früheren Lauf."""
+    from pathlib import Path
+
+    from .core.backup import without_backups
+
+    files, left_out = without_backups(_iter_files(paths), map(Path, paths))
+    if left_out and not args.json:
+        print(tr(f"Frühere Sicherungen ausgelassen: {left_out}"))
+    return files
+
+
+def _size(paths) -> str:
+    from .inspect.fmt import size
+
+    return size(sum(p.stat().st_size for p in paths if p.is_file()), exact=False)
 
 
 def _cmd_inspect(args: argparse.Namespace) -> int:
@@ -136,7 +162,9 @@ def _run_batch(args: argparse.Namespace, batch, job, paths: list) -> int:
     from .i18n import tr_batch
     from .transfer import result_dict
 
-    rows, worst = [], 0
+    rows, worst, changing, saved = [], 0, [], []
+    if job.backup and paths and not args.probe and not args.json:
+        print(tr(f"Vor jeder Änderung wird eine Sicherung neben der Datei angelegt (zusammen höchstens {_size(paths)})."))
     counts = {"ok": 0, "partial": 0, "fail": 0, "none": 0}
     for p in paths:
         if args.probe:
@@ -150,6 +178,10 @@ def _run_batch(args: argparse.Namespace, batch, job, paths: list) -> int:
                 row = {"path": str(p), "name": p.name, "error": str(e), "hints": [], "status": "fail", "problems": [str(e)]}
         row = tr_batch({"rows": [row]})["rows"][0]
         rows.append(row)
+        if row.get("todo") or row.get("todo_fs"):
+            changing.append(p)
+        if row.get("backup"):
+            saved.append(row["backup"])
         status = row.get("status") or ("fail" if row.get("error") else "")
         if status:
             counts[status] += 1
@@ -170,9 +202,13 @@ def _run_batch(args: argparse.Namespace, batch, job, paths: list) -> int:
             print(f"     {tr('Fehler:')} {x}", file=sys.stderr)
         for x in [*row.get("hints", []), *(row.get("notes") or [])]:
             print(f"     {tr('Hinweis:')} {x}")
+        if row.get("backup"):
+            print(f"     {tr('Sicherung:')} {row['backup']}")
     if args.json:
         print(json.dumps(rows, ensure_ascii=False, indent=2, default=str))
     elif args.probe:
+        if job.backup and changing:
+            print("\n" + tr(f"Vorher würden Sicherungen angelegt: {len(changing)} ({_size(changing)})"))
         print("\n" + tr("(nur Probe, nichts geschrieben)"))
     else:
         print("\n" + tr(f"{counts['ok']} von {len(rows)} Dateien geändert, {counts['none']} ohne Änderung, "
@@ -184,12 +220,12 @@ def _cmd_edit(args: argparse.Namespace) -> int:
     from .transfer import Batch, job
 
     j, errors = job("aendern", {"date": args.datum, "zone": args.zone, "shift": args.verschieben, "place": args.ort,
-                                "file_times": not args.ohne_dateidaten})
+                                "file_times": not args.ohne_dateidaten, "backup": _backup(args)})
     if j is None:
         for e in errors.values() or ["Bitte --verschieben, --datum oder --ort angeben."]:
             print(f"{tr('Fehler:')} {tr(e)}", file=sys.stderr)
         return 2
-    return _run_batch(args, Batch(), j, list(_iter_files(args.pfade)))
+    return _run_batch(args, Batch(), j, _targets(args, args.pfade))
 
 
 def _cmd_takeout(args: argparse.Namespace) -> int:
@@ -202,7 +238,7 @@ def _cmd_takeout(args: argparse.Namespace) -> int:
         print(f"{tr('Fehler:')} {tr('Bitte den Ordner des Google-Fotos-Exports wählen (entpackt).')}", file=sys.stderr)
         return 2
     found = scan(args.ordner)
-    j, _ = job("google", {"prefer": args.google_bevorzugen})
+    j, _ = job("google", {"prefer": args.google_bevorzugen, "backup": _backup(args)})
     batch = Batch(sidecars={str(p.absolute()): s for p, s in found.pairs})
     rc = _run_batch(args, batch, j, [p for p, _ in found.pairs])
     if found.without and not args.json:
@@ -225,8 +261,8 @@ def _cmd_transfer(args: argparse.Namespace) -> int:
         if not Path(args.quelle).is_file():
             print(f"{tr('Fehler:')} {tr(f'Quelle nicht gefunden: {args.quelle}')}", file=sys.stderr)
             return 2
-        return _run_batch(args, Batch(), Job("viele", Path(args.quelle), args.preset or "datum", args.leere_loeschen),
-                          list(_iter_files(args.ziel)))
+        return _run_batch(args, Batch(), Job("viele", Path(args.quelle), args.preset or "datum", args.leere_loeschen,
+                                             backup=_backup(args)), _targets(args, args.ziel))
     args.ziel = args.ziel[0]
     from .transfer import apply_plan, build_plan
 
@@ -241,13 +277,19 @@ def _cmd_transfer(args: argparse.Namespace) -> int:
     if plan.error:
         print(f"{tr('Fehler:')} {tr(plan.error)}", file=sys.stderr)
         return 2
-    result = None if args.probe else apply_plan(plan)
+    backup = _backup(args)
+    need = _size([plan.target.path]) if backup and (plan.selected_actions() or plan.selected_fs()) else ""
+    if need and not args.probe and not args.json:
+        print(tr(f"Vorher wird eine Sicherung neben der Datei angelegt ({need})."))
+    result = None if args.probe else apply_plan(plan, backup=backup)
     if args.json:
         data = {"quelle": str(plan.source.path), "ziel": str(plan.target.path), "auswahl": plan.preset,
                 "hinweise": [tr(h) for h in plan.hints], "felder": tr_plan({"rows": [r.to_dict() for r in plan.rows]})["rows"]}
         if result:
             data |= {"ergebnis": tr(result.message), "fehler": [tr(e) for e in result.errors], "warnungen": result.warnings,
                      "anmerkungen": [tr(n) for n in result.notes]}
+            if result.backup:
+                data["sicherung"] = str(result.backup)
         print(json.dumps(data, ensure_ascii=False, indent=2, default=str))
         return result.exit_code if result else 0
 
@@ -281,7 +323,11 @@ def _cmd_transfer(args: argparse.Namespace) -> int:
             print(f"{tr('Warnung:')} {w}")
         for n in result.notes:
             print(f"{tr('Hinweis:')} {tr(n)}")
+        if result.backup:
+            print(f"{tr('Sicherung:')} {result.backup}")
         return result.exit_code
+    if need:
+        print("\n" + tr(f"Vorher würde eine Sicherung neben der Datei angelegt ({need})."))
     print("\n" + tr("(nur Probe, nichts geschrieben)"))
     return 0
 
@@ -353,6 +399,12 @@ def _cmd_app(args: argparse.Namespace) -> int:
     except ImportError as e:
         print(tr("Das App-Fenster braucht pywebview:") + f" {e}", file=sys.stderr)
         return 1
+    if sys.platform == "linux" and os.environ.get("PYWEBVIEW_GUI") == "qt":  # fertiges Programm: Qt liegt bei
+        try:
+            import PySide6.QtWebEngineWidgets  # noqa: F401
+        except ImportError as e:  # sehr schlankes System; sonst bricht pywebview mit einer irreführenden Meldung ab
+            print(tr("Das Fenster startet nicht, weil dem System eine Bibliothek fehlt:") + f" {e}", file=sys.stderr)
+            return 1
     selftest = ("uebertragen" if args.selbsttest_uebertragen else "bereinigen" if args.selbsttest_bereinigen
                 else "1" if args.selbsttest else None)
     return run(args.pfade, debug=args.debug, selftest=selftest, area=args.bereich)
@@ -423,6 +475,11 @@ def main(argv: list[str] | None = None) -> int:
     for x in (ed, go):
         x.add_argument("--probe", action="store_true", help=tr("nur anzeigen, was geändert würde"))
         x.add_argument("--json", action="store_true", help=tr("Ausgabe als JSON"))
+    for x in (tp, ed, go):
+        g = x.add_mutually_exclusive_group()
+        g.add_argument("--sicherung", action="store_true", default=None,
+                       help=tr("vorher eine Sicherung neben der Datei anlegen (Standard: wie in den Einstellungen des Fensters)"))
+        g.add_argument("--keine-sicherung", dest="sicherung", action="store_false", default=None, help=tr("ohne Sicherung ändern"))
     cl = sub.add_parser("clean", help=tr("bereinigte Kopien erzeugen (die Originale bleiben unverändert)"))
     cl.add_argument("pfade", nargs="+", help=tr("Dateien oder Ordner (Ordner werden rekursiv gelesen)"))
     cl.add_argument("--out", metavar="ORDNER", help=tr("Zielordner (Standard: neben dem Original); Ordner werden gespiegelt"))
