@@ -748,8 +748,7 @@ def select(plan: TransferPlan, preset: str | None, tags: list[str] | None = None
     plan.preset = preset if preset and not tags else "eigene"
     for r in plan.rows:
         by_group = r.group in groups or r.key in groups
-        hits = [a for a in r.actions if a.target.lower() in raw or r.key.lower() in raw
-                or r.key.lower() == f"{F.REST_GROUP}:{a.target}".lower()]
+        hits = [a for a in r.actions if a.target.lower() in raw or r.key.lower() in raw]
         r.selected = r.usable and (by_group or bool(hits))
         for a in r.actions:
             a.selected = r.usable and (by_group or a in hits)

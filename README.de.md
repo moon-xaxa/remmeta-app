@@ -26,7 +26,7 @@ werden nicht hochgeladen.
 
 **Windows 10 oder 11** (`…windows-x64.zip`)
 
-1. Rechtsklick darauf → **Eigenschaften** → Haken bei **Zulassen** → **OK**.
+1. Rechtsklick darauf → **Eigenschaften** → Haken bei **Zulassen** (englisches Windows: **Unblock**) → **OK**.
 2. Entpacken und `remmeta.bat` doppelklicken.
 
 **macOS 15 oder neuer, Mac mit Apple-Chip** (`…macos-arm64.zip`)
@@ -53,9 +53,9 @@ Mach das nur mit einer Datei von dieser Seite. Zum Prüfen vergleichst du die Pr
 Download:
 
 ```
-Windows (PowerShell):  Get-FileHash .\remmeta-0.1.3-windows-x64.zip
-macOS:                 shasum -a 256 remmeta-0.1.3-macos-arm64.zip
-Linux:                 sha256sum remmeta-0.1.3-linux-x64.tar.xz
+Windows (PowerShell):  Get-FileHash .\remmeta-0.1.4-windows-x64.zip
+macOS:                 shasum -a 256 remmeta-0.1.4-macos-arm64.zip
+Linux:                 sha256sum remmeta-0.1.4-linux-x64.tar.xz
 ```
 
 Smart App Control kann trotzdem einzelne mitgelieferte Programme sperren. remmeta sagt dir dann, welcher Teil des

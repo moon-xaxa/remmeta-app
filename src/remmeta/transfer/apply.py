@@ -72,9 +72,10 @@ def build_args(plan: TransferPlan) -> list[str]:
                 args.append("-MakerNotes")
                 continue
             # Gleichnamiges Tag: Rohwert kopieren („#“). Ohne „#“ kopiert ExifTool den Anzeigewert, und der ist
-            # teils gerundet (Brennweite 4.15 → „4.2 mm“ → 4.2; TB1d2).
-            same = a.target.rpartition(":")[2].lower() == a.source_key.rpartition(":")[2].lower()
-            args.append(f"-{a.target}<{a.source_key}{'#' if same else ''}")
+            # teils gerundet (Brennweite 4.15 → „4.2 mm“ → 4.2; TB1d2). „#“ auf beiden Seiten: Sonst deutet ExifTool den
+            # Rohwert als Anzeigetext, und Auswahlwerte gehen verloren oder werden falsch (Lichtquelle 0 → 23).
+            raw = "#" if a.target.rpartition(":")[2].lower() == a.source_key.rpartition(":")[2].lower() else ""
+            args.append(f"-{a.target}{raw}<{a.source_key}{raw}")
     # Zeilenumbrüche (mehrzeilige Beschreibung) gehen nur maskiert durch die Leitung zu ExifTool
     masked = any("\n" in a.value or "\r" in a.value for a in explicit)
     if masked:
@@ -376,7 +377,8 @@ def _matches(a: Action, value) -> bool:
             if c in ("local", "isodate", "riffdate"):
                 return abs((got.local - exp.local).total_seconds()) < 1
             return got.same_as(exp)
-        if c == "clock":  # IPTC-Uhrzeit: ohne Zone ergänzt ExifTool die dieses Rechners (IPTC verlangt eine)
+        # IPTC-Uhrzeit: ohne Zone ergänzt ExifTool die dieses Rechners (IPTC verlangt eine)
+        if c == "clock" or c == "copy" and a.target in ("IPTC:TimeCreated", "IPTC:DigitalCreationTime"):
             return str(value)[:8] == a.expect[:8] and (len(a.expect) == 8 or _norm_offset(str(value)[8:]) == _norm_offset(a.expect[8:]))
         if c == "offset":
             return _norm_offset(value) == _norm_offset(a.expect)

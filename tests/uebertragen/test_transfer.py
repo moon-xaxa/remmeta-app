@@ -475,10 +475,51 @@ def test_select_by_tags_and_args(pair):
     geraet = plan.row("geraet")
     assert [a.target for a in geraet.actions if a.selected] == ["Keys:Make"]
     args = build_args(plan)
-    assert "-Keys:Make<Keys:Make#" in args and not any(a.startswith("-Keys:Model") for a in args)
+    assert "-Keys:Make#<Keys:Make#" in args and not any(a.startswith("-Keys:Model") for a in args)
     assert "-Keys:GPSCoordinates=47.1234, 19.5678, 520" in args
     select(plan, "datum")
     assert plan.row("aufnahmedatum").selected and not plan.row("ort").selected
+
+
+def test_choice_values_and_presets_without_other_fields(tmp_path):
+    """Auswahlwerte kommen als Rohwert an; „Weitere Felder“ gehen nur bei „Alles“ mit oder wenn sie genannt sind."""
+    from PIL import Image
+
+    src, dst = tmp_path / "quelle.jpg", tmp_path / "ziel.jpg"
+    Image.new("RGB", (32, 24), "teal").save(src)
+    want = {"ExifIFD:LightSource": 0, "ExifIFD:SensingMethod": 2, "ExifIFD:SceneType": 1, "ExifIFD:CustomRendered": 3,
+            "ExifIFD:OwnerName": "RMCANARY_BESITZER"}
+    _exiftool_write(src, "-ExifIFD:DateTimeOriginal=2024:05:06 07:08:09", "-GPS:GPSLatitude=47.1", "-GPS:GPSLatitudeRef=N",
+                    "-GPS:GPSLongitude=19.5", "-GPS:GPSLongitudeRef=E", "-GPS:GPSSpeed=50", "-GPS:GPSSpeedRef#=K",
+                    *(f"-{k}#={v}" for k, v in want.items()))
+
+    def run(**kw):
+        Image.new("RGB", (32, 24), "teal").save(dst)
+        plan, res = _transfer(src, dst, **kw)
+        assert res.exit_code == 0, _status(plan)
+        return plan, _raw(dst, "ExifIFD:all", "GPS:all")
+
+    for preset in ("datum", "datum-ort", "ort"):
+        plan, got = run(preset=preset)
+        assert not any(r.group == "weitere" and r.selected for r in plan.rows)
+        assert not want.keys() & got.keys()
+        assert got.get("GPS:GPSSpeedRef") == (None if preset == "datum" else "K")
+    _, got = run(preset=None, tags=["ExifIFD:SceneType"])
+    assert want.keys() & got.keys() == {"ExifIFD:SceneType"}
+    _, got = run(preset="alles")
+    assert {k: got.get(k) for k in want} == want
+
+
+def test_iptc_time_without_zone():
+    """ExifTool ergänzt die Zone dieses Rechners; das ist keine Abweichung, eine andere Uhrzeit oder Zone schon."""
+    from remmeta.transfer.apply import _matches
+    from remmeta.transfer.plan import Action
+
+    def ok(expect, got):
+        return _matches(Action("IPTC:TimeCreated", "copy", "IPTC:TimeCreated", expect=expect), got)
+
+    assert ok("13:32:37", "13:32:37+01:00") and ok("13:32:37+00:00", "13:32:37+00:00")
+    assert not ok("13:32:37", "13:32:38+01:00") and not ok("13:32:37+00:00", "13:32:37+01:00")
 
 
 def test_file_times_suggestion_and_mode_aufnahme(pair):
