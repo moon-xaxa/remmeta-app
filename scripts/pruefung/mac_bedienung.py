@@ -1,4 +1,5 @@
-"""Bedient das echte Fenster unter macOS wie ein Nutzer: Einstellungen, Ordnerauswahl, Speichern, Hineinziehen aus einem anderen Programm.
+"""Bedient das echte Fenster unter macOS wie ein Nutzer: Einstellungen, Ordnerauswahl, Speichern, Hineinziehen aus einem anderen Programm,
+„Übertragen“ auf Quelle und Ziel, „Im Ordner zeigen“ und Fortschritt bei einer großen Datei.
 
     PROGRAMMORDNER/pruefung/python scripts/pruefung/mac_bedienung.py AUSGABEORDNER
 
@@ -93,6 +94,89 @@ def drag(file: Path, x1: float, y1: float) -> None:
     source.terminate()
 
 
+def wait_for(check, seconds: float = 20):
+    """Ergebnis von ``check``, sobald es stimmt, sonst das letzte."""
+    end = time.time() + seconds
+    while not (value := check()) and time.time() < end:
+        time.sleep(0.3)
+    return value
+
+
+def finder_windows() -> set[int]:
+    found = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID) or []
+    return {x["kCGWindowNumber"] for x in found if x.get("kCGWindowOwnerName") == "Finder" and x.get("kCGWindowLayer") == 0}
+
+
+def close_finder_windows() -> None:
+    subprocess.run(["killall", "Finder"], check=False)  # Testrechner; der Finder startet von selbst neu, ohne Fenster
+    wait_for(lambda: not finder_windows())
+    time.sleep(2)
+
+
+def transfer_and_reveal(w) -> None:
+    """Quelle und Ziel mit der Maus auf ihre Felder ziehen, übertragen, Sicherung und bereinigte Kopie im Finder zeigen."""
+    from PIL import Image
+
+    js = w.evaluate_js
+    exif = Image.Exif()
+    exif.get_ifd(0x8769)[0x9003] = "2024:05:06 07:08:09"
+    source, target = OUT / "quelle.jpg", OUT / "ziel ö.jpg"
+    Image.new("RGB", (64, 48), (40, 120, 200)).save(source, exif=exif)
+    Image.new("RGB", (64, 48), (40, 120, 200)).save(target)
+    js("window.remmeta.changeSetting('backup', 'on')")
+    js("window.remmeta.setMode('uebertragen')")
+    time.sleep(1)
+    bar = w.height - js("window.innerHeight")
+    for file, zone in ((source, "source"), (target, "target")):
+        x, y = json.loads(js(f"(() => {{ const r = document.querySelector('[data-zone={zone}]').getBoundingClientRect();"
+                             " return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()"))
+        drag(file, w.x + x, w.y + bar + y)
+        name = js(f"(window.remmetaTransfer._state.{zone} || {{}}).name") or ""
+        results[f"uebertragen_{zone}"] = unicodedata.normalize("NFC", name) == file.name
+    wait_for(lambda: js("!!document.querySelector('#transfer .tr-foot .btn-strong:not([disabled])')"))
+    shot("uebertragen_vorher")
+    js("document.querySelector('#transfer .tr-foot .btn-strong').click()")
+    wait_for(lambda: js("!!document.querySelector('#transfer .tr-result')"))
+    shot("uebertragen_nachher")
+    results["uebertragen_datum"] = Image.open(target).getexif().get_ifd(0x8769).get(0x9003) == "2024:05:06 07:08:09"
+    results["uebertragen_sicherung"] = (OUT / "ziel ö_remmeta-backup.jpg").is_file()
+
+    press = "[...document.querySelectorAll('{0} button')].find(b => b.textContent === '{1}').click()"
+    for area, label in (("#transfer", "Sicherung im Ordner zeigen"), ("#clean", "Im Ordner zeigen")):
+        if area == "#clean":
+            js("window.remmeta.setMode('bereinigen')")
+            js("document.querySelector('#clean .tr-foot .btn-strong').click()")
+            wait_for(lambda: js("!!document.querySelector('.cl-result')"), 40)
+        close_finder_windows()
+        js(press.format(area, label))
+        results[f"finder_{area[1:]}"] = bool(wait_for(finder_windows))
+        time.sleep(1.5)
+        shot(f"finder_{area[1:]}")
+    close_finder_windows()
+
+
+def big_file(w) -> None:
+    """Fortschritt innerhalb einer großen Datei: Die Abfrage muss neben der laufenden Untersuchung durchkommen."""
+    js = w.evaluate_js
+    big = OUT / "gross.bin"
+    with open(big, "wb") as fh:
+        for _ in range(60):
+            fh.write(os.urandom(10_000_000))
+    js("window.remmeta.setMode('anzeigen')")
+    js(f"window.remmeta.openPath({json.dumps(str(big))})")
+    seen: list[str] = []
+    for _ in range(100):
+        text = js("(document.querySelector('#view [data-progress]:not([hidden])') || {}).textContent || ''")
+        if text and text not in seen:
+            seen.append(text)
+        if js("window.remmeta._state.files.some(f => f.name === 'gross.bin' && f.status === 'done')"):
+            break
+        time.sleep(0.3)
+    results["fortschritt"] = len(seen) >= 2
+    print("Fortschritt:", seen)
+    big.unlink()
+
+
 def scenario() -> None:
     w = created["w"]
     js = w.evaluate_js
@@ -144,6 +228,8 @@ def scenario() -> None:
             results[f"speichern_{ext}"] = target.suffix == f".{ext}" and target.is_file() and target.stat().st_size > 500
             if not results[f"speichern_{ext}"]:
                 results["fehler"] = f"Speichern {ext}: {toast}"
+        transfer_and_reveal(w)
+        big_file(w)
     except Exception as e:  # noqa: BLE001 - Testskript: Fehler ins Ergebnis
         results["fehler"] = repr(e)
     w.destroy()

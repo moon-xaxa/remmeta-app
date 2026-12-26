@@ -12,18 +12,16 @@
 from __future__ import annotations
 
 import contextlib
-import filecmp
 import itertools
 import os
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 from collections.abc import Collection
 from pathlib import Path
 
-from . import filetimes
+from . import filetimes, progress
 
 FIXED_TIME_NS = 946_684_800 * filetimes.NS  # 2000-01-01 00:00 UTC (Option „Zeitstempel fest“)
 
@@ -59,7 +57,16 @@ def is_own_copy(src: Path, *, out_dir: Path | None = None, only_with_original: b
 
 def same_content(a: Path, b: Path) -> bool:
     try:
-        return a.stat().st_size == b.stat().st_size and filecmp.cmp(a, b, shallow=False)
+        if a.stat().st_size != b.stat().st_size:
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            while True:
+                x, y = fa.read(1 << 20), fb.read(1 << 20)
+                if x != y:
+                    return False
+                if not x:
+                    return True
+                progress.advance(len(x))
     except OSError:
         return False
 
@@ -119,7 +126,9 @@ def finalize(tmp: Path, want: Path, *, source: Path, fixed_time: bool = False) -
     try:
         # bis zum Schluss nur für den Besitzer lesbar
         with open(tmp, "rb") as fi, open(hidden, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as fo:
-            shutil.copyfileobj(fi, fo, 1 << 20)
+            while chunk := fi.read(1 << 20):
+                fo.write(chunk)
+                progress.advance(len(chunk))
             fo.flush()
             os.fsync(fo.fileno())
         if fixed_time:

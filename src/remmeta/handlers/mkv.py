@@ -15,10 +15,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..core import progress
 from ..core.detect import FileKind
 from . import mkvelements
 from .base import CleanError, HandlerResult, Options
-from .mp4 import _mapped, _sentence
+from .mp4 import PASSES, _mapped, _sentence
 
 
 class MkvHandler:
@@ -32,6 +33,7 @@ class MkvHandler:
         with _mapped(src) as data:
             try:
                 p = mkvelements.plan(data)
+                progress.expect(PASSES * p.size())
                 with open(dst, "wb") as out:
                     p.write(data, out)
             except mkvelements.MkvError as e:

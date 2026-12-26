@@ -36,6 +36,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from ..core import progress
 from .mp4boxes import Plan, telemetry, telemetry_note
 
 
@@ -721,6 +722,7 @@ def signature(data) -> list[str]:
                 for s in pieces:
                     content = bytes(d[s.data:s.end])
                     h.update(s.id.to_bytes(4, "big") + len(content).to_bytes(8, "big") + content)
+            progress.advance(cl.end - cl.data)
         out += [f"{n}:{h.hexdigest()}" for n, h in sorted(hashes.items())]
     return out
 

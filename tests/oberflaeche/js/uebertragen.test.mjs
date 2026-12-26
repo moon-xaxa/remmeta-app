@@ -96,3 +96,18 @@ test("Sicherung: ein Ziel", async () => {
   }
   assert.deepEqual(sent, [true, false]);
 });
+
+test("Fortschritt: läuft beim Schreiben mit und endet auch nach einem Fehler", async () => {
+  const answer = later();
+  const p = page({ transfer_plan: async () => plan("x"), transfer_apply: () => answer.promise });
+  await p.T.setFile("source", "quelle");
+  await p.T.setFile("target", "ziel"); await settle();
+  p.state.plan.rows = [{ key: "a", label: "A", selected: true, usable: true, actions: [] }];
+  p.T.show();
+  const [go] = p.button("Übertragen");
+  go.on.click(); await settle();
+  assert.deepEqual(p.actions, [["fortschritt", "uebertragen"]]);
+  assert.equal(p.root.all().filter((n) => n.attrs["data-progress"] === "uebertragen").length, 1);
+  answer.done("kein JSON"); await settle();
+  assert.deepEqual(p.actions.slice(0, 2), [["fortschritt", "uebertragen"], ["fortschritt aus", "uebertragen"]]);
+});

@@ -25,6 +25,7 @@ import bisect
 import struct
 from dataclasses import dataclass
 
+from ..core import progress
 from .mp4boxes import _U32, Box, Movie, Mp4Error, Plan, _box, _boxes, _stsd, _trex_id, _Writer
 from . import mp4boxes as mb
 
@@ -203,7 +204,9 @@ class Fragments:
                 for r in tr.runs:
                     h.update(r.size.to_bytes(8, "big"))
                     for pos in range(r.start, r.start + r.size, mb._BLOCK):
-                        h.update(d[pos:min(pos + mb._BLOCK, r.start + r.size)])
+                        end = min(pos + mb._BLOCK, r.start + r.size)
+                        h.update(d[pos:end])
+                        progress.advance(end - pos)
 
 
 class _Layout:

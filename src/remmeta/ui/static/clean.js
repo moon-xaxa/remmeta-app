@@ -79,13 +79,14 @@
       // bei vielen Dateien höchstens viermal je Sekunde neu zeichnen
       if (C.files.length < 50 || Date.now() - drawn > 250) { render(); drawn = Date.now(); }
       if (Date.now() - said > 15000) { R.say(t("Wird bereinigt … {k} von {n}", { k: index - 1, n: C.files.length })); said = Date.now(); }
+      const stop = R.trackProgress("bereinigen");
       try {
         f.report = JSON.parse(await (await api()).clean_one(f.path, f.rel, index, options));
         // im Verlauf vermerken (nur wenn eine Kopie entstanden ist)
         if (f.report.output && f.report.status !== "uebersprungen") R.noteAction(f.path, f.report.status === "hinweise" ? "bereinigt (mit Hinweisen)" : "bereinigt");
       } catch (e) {
         f.report = { status: "fehler", error: String(e), removed: [], removed_entries: [], warnings: [], after: {}, before: {} };
-      }
+      } finally { stop(); }
       f.status = "done";
     }
     C.running = false;
@@ -166,7 +167,7 @@
   }
 
   function resultCell(f) {
-    if (f.status === "busy") return h("td", { class: "cl-res dim", text: t("wird bereinigt …") });
+    if (f.status === "busy") return h("td", { class: "cl-res dim" }, t("wird bereinigt …"), R.progressMark("bereinigen"));
     if (f.status === "wait") {
       return f.supported ? h("td", { class: "cl-res dim", text: "–" })
         : h("td", { class: "cl-res dim", text: t("Kommt später (noch nicht unterstützt)") });

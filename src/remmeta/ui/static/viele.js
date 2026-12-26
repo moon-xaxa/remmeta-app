@@ -136,7 +136,8 @@
       f.busy = true;
       if (Date.now() - drawn > 250) { drawList(mode); drawn = Date.now(); }
       let res;
-      try { res = JSON.parse(await (await api()).batch_apply(mode, f.path, p)); } catch (e) { res = { error: String(e) }; }
+      const stop = R.trackProgress("uebertragen");
+      try { res = JSON.parse(await (await api()).batch_apply(mode, f.path, p)); } catch (e) { res = { error: String(e) }; } finally { stop(); }
       f.busy = false;
       if (res.error) res = Object.assign({}, f.row, { status: "fail", problems: [R.explainError(res.error).title + ": " + res.error] });
       f.result = res;
@@ -201,7 +202,7 @@
   const RESULT = (status) => ({ ok: ["✓", "st-ok", t("übernommen")], partial: ["◐", "st-partial", t("teilweise")],
     none: ["–", "dim", t("nichts zu ändern")] }[status] || ["✗", "st-fail", t("nicht geändert")]);
   function resultCell(f, s) {
-    if (f.busy) return h("td", { class: "dim", text: t("wird geändert …") });
+    if (f.busy) return h("td", { class: "dim" }, t("wird geändert …"), R.progressMark("uebertragen"));
     const r = f.result;
     if (r) {
       const [sym, cls, text] = RESULT(r.status);

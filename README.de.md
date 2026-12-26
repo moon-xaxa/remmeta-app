@@ -53,9 +53,9 @@ Mach das nur mit einer Datei von dieser Seite. Zum Prüfen vergleichst du die Pr
 Download:
 
 ```
-Windows (PowerShell):  Get-FileHash .\remmeta-0.1.4-windows-x64.zip
-macOS:                 shasum -a 256 remmeta-0.1.4-macos-arm64.zip
-Linux:                 sha256sum remmeta-0.1.4-linux-x64.tar.xz
+Windows (PowerShell):  Get-FileHash .\remmeta-0.1.5-windows-x64.zip
+macOS:                 shasum -a 256 remmeta-0.1.5-macos-arm64.zip
+Linux:                 sha256sum remmeta-0.1.5-linux-x64.tar.xz
 ```
 
 Smart App Control kann trotzdem einzelne mitgelieferte Programme sperren. remmeta sagt dir dann, welcher Teil des

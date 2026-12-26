@@ -113,7 +113,8 @@
         renderList();
         if (f.lid === state.sel) renderView();
         let res;
-        try { res = JSON.parse(await a.inspect(f.path)); } catch (e) { res = { error: String(e) }; }
+        const stop = trackProgress("anzeigen");
+        try { res = JSON.parse(await a.inspect(f.path)); } catch (e) { res = { error: String(e) }; } finally { stop(); }
         if (!state.files.includes(f)) { if (res.id) a.forget(res.id); continue; }  // inzwischen entfernt
         if (f.again) { f.again = false; if (res.id) a.forget(res.id); f.status = "wait"; continue; }  // Sprache gewechselt
         if (res.error) { f.status = "error"; f.error = res.error; }

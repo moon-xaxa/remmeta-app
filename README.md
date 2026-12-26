@@ -52,9 +52,9 @@ Only do this with a file from this page. To check your download, compare its che
 the download:
 
 ```
-Windows (PowerShell):  Get-FileHash .\remmeta-0.1.4-windows-x64.zip
-macOS:                 shasum -a 256 remmeta-0.1.4-macos-arm64.zip
-Linux:                 sha256sum remmeta-0.1.4-linux-x64.tar.xz
+Windows (PowerShell):  Get-FileHash .\remmeta-0.1.5-windows-x64.zip
+macOS:                 shasum -a 256 remmeta-0.1.5-macos-arm64.zip
+Linux:                 sha256sum remmeta-0.1.5-linux-x64.tar.xz
 ```
 
 Smart App Control may still block individual bundled programs. remmeta then tells you which part of the result is missing.

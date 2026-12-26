@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..core import backup as backups
-from ..core import filelock, filetimes
+from ..core import filelock, filetimes, progress
 from ..core.exiftool import ExifTool, ExifToolError, shared
 from ..inspect.special import empty
 from ..inspect.universal.ads_xattr import fs_extras
@@ -105,6 +105,8 @@ def apply_plan(
         return res
     tgt = plan.target.path
     msg = filelock.check(tgt, recent_seconds=recent_seconds)
+    if not msg and actions:
+        progress.expect((backup + _passes(plan)) * _size(tgt))
     if backup and not msg:
         try:
             res.backup = backups.create(tgt)
@@ -175,12 +177,25 @@ def _write(plan: TransferPlan, actions: list[Action], fs_rows: list[Row], et: Ex
         res.failed += r.status == "fail"
 
 
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:  # der Fehler fällt gleich beim Schreiben auf und wird dort gemeldet
+        return 0
+
+
+def _passes(plan: TransferPlan) -> int:
+    """So oft geht das Schreiben durch die ganze Datei (für den Fortschritt)."""
+    return 3 if plan.target.kind.kind in audiotags.ZIELARTEN["matroska"] else 1  # Matroska: schreiben, zweimal prüfen
+
+
 def _write_exiftool(plan: TransferPlan, et: ExifTool):
     """ExifTool lehnt Dateien mit falscher Endung ab (Google-Export: JPEG mit Endung .HEIC). Dann in einer Kopie mit
     richtiger Endung im selben Ordner schreiben und das Ziel erst bei Erfolg ersetzen."""
     tgt, exts = plan.target.path, plan.target.kind.extensions
     args = build_args(plan)
-    first = et.write(tgt, args)
+    with progress.watching(f"{tgt}_exiftool_tmp", _size(tgt)):
+        first = et.write(tgt, args)
     if first.updated or not exts or not any("looks more like" in e for e in first.errors):
         return first
     tmp = tgt.with_name(f".remmeta-{secrets.token_hex(4)}.remmeta-tmp.{exts[0]}")

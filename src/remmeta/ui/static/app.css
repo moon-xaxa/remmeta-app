@@ -620,6 +620,9 @@ main:focus { outline: none; }
 .cl-file > div { min-width: 0; }
 .cl-bar { height: 6px; margin: 8px 0; border-radius: 3px; background: var(--sunken); overflow: hidden; }
 .cl-bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+/* Fortschritt innerhalb einer Datei: Zahl hinter dem Text, dünner Balken darunter */
+.fs-zahl { margin-left: .4em; font-variant-numeric: tabular-nums; }
+.fs-bar { display: block; height: 4px; max-width: 260px; margin: 6px 0 2px; }
 .cl-row.is-dis td { color: var(--muted); }
 .cl-name { font-weight: 600; overflow-wrap: anywhere; }
 .tr-expand.cl-name { color: var(--ink); margin-left: 0; text-align: left; font-size: inherit; padding-left: 0; }

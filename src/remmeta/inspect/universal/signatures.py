@@ -6,6 +6,7 @@ import re
 import struct
 from pathlib import Path
 
+from ...core import progress
 from ...core.detect import K
 from .. import formats
 from ..base import Context, FileInput
@@ -184,10 +185,10 @@ def _candidate(b, start: int, kind: str, limit: int) -> tuple[int, int | None] |
 
 
 def scan_embedded(b, size: int, main_kind: str, main_end: int | None, limit: int,
-                  skip: list[tuple[int, int]] | None = None) -> tuple[list, int]:
+                  skip: list[tuple[int, int]] | None = None, *, count: bool = False) -> tuple[list, int]:
     """Sucht eingebettete Dateien. Rückgabe: Liste (Beginn, Ende, Typ, Länge geschätzt?), Anzahl übersprungen.
 
-    ``skip``: Bereiche (Beginn, Ende) mit bekannten Vorschaubildern, die keine versteckten Dateien sind.
+    ``skip``: Bereiche (Beginn, Ende) mit bekannten Vorschaubildern, die keine versteckten Dateien sind. ``count``: Fortschritt melden.
     """
     skip = skip or []
     found: list[tuple[int, int, str, bool]] = []
@@ -195,9 +196,13 @@ def scan_embedded(b, size: int, main_kind: str, main_end: int | None, limit: int
     covered_until = 0
     scan_limit = min(size, limit)
     zip_main = main_kind in formats.ZIP_KINDS
+    counted = 0
     for m in _SIG_RE.finditer(b, 0, scan_limit):
         kind = _SIG_KIND[m.group()]
         pos = m.start()
+        if count and pos - counted >= 1 << 24:
+            progress.advance(pos - counted)
+            counted = pos
         if pos == 0 or (kind == "isobmff" and pos == 4):
             continue  # die Datei selbst
         if pos < covered_until:
@@ -216,6 +221,8 @@ def scan_embedded(b, size: int, main_kind: str, main_end: int | None, limit: int
         found.append((start, end if end is not None else -1, kind, end is None))
         if end is not None:
             covered_until = end
+    if count:
+        progress.advance(scan_limit - counted)
     # Unbekannte Längen: bis zum nächsten Treffer bzw. Dateiende
     out = []
     for i, (start, end, kind, est) in enumerate(found):
@@ -273,7 +280,7 @@ class Signatures:
         if f.size >= 92 and bytes(data[:16]) == b"FUJIFILMCCD-RAW ":  # Fujifilm-RAF: Kopf nennt die Kamera-Vorschau
             jpg_at, jpg_len = struct.unpack_from(">II", data, 84)
             skip.append((jpg_at, jpg_at + jpg_len))
-        embedded, skipped = scan_embedded(data, f.size, k.kind, main_end, limit, skip)
+        embedded, skipped = scan_embedded(data, f.size, k.kind, main_end, limit, skip, count=f.is_top)
         if f.size > limit:
             r.add(GROUP_EMBEDDED, "Hinweis", f"Nur die ersten {human_size(limit)} durchsucht")
 

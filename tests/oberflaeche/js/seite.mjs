@@ -58,7 +58,8 @@ export function page(api) {
   const window = { remmeta: { h, t, api: async () => calls, wantsBackup: () => settings.backup === "on",
     changeSetting: async (k, v) => { settings[k] = v; window.remmetaTransfer.show(); }, toast() {}, say() {}, fmtSize: String, fmtNum: String, copyText() {},
     explainError: (e) => ({ title: "Fehler", text: e }), locale: () => "de-DE", mode: () => "uebertragen", saveAs: () => new Node(),
-    fileIcon: () => new Node(), openPath() {}, frame: (top, result, list) => h("div", {}, top, result, list), redraw: (el, ...nodes) => { el.children = nodes; }, noteAction: (p, what) => actions.push([p, what]) } };
+    fileIcon: () => new Node(), openPath() {}, frame: (top, result, list) => h("div", {}, top, result, list), redraw: (el, ...nodes) => { el.children = nodes; }, noteAction: (p, what) => actions.push([p, what]),
+    trackProgress: (area) => { actions.push(["fortschritt", area]); return () => actions.push(["fortschritt aus", area]); }, progressMark: (area) => h("span", { "data-progress": area }) } };
   const ctx = vm.createContext({ window, document, Node, setTimeout, clearTimeout, console, requestAnimationFrame: (f) => f(), navigator: { platform: "Win32" } });
   for (const f of ["viele.js", "transfer.js"]) vm.runInContext(fs.readFileSync(new URL(f, STATIC), "utf8"), ctx, { filename: f });
   const button = (text) => root.all().filter((n) => n.tag === "button" && n.textContent === text);

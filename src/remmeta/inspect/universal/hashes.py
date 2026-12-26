@@ -6,6 +6,7 @@ import hashlib
 import math
 import statistics
 
+from ...core import progress
 from ..base import Context, FileInput, pil_errors
 from ..model import AnalyzerResult
 
@@ -22,6 +23,8 @@ def file_hashes(f: FileInput) -> dict[str, str]:
         chunk = data[pos:pos + step]
         for h in hs.values():
             h.update(chunk)
+        if f.is_top:
+            progress.advance(len(chunk))
     return {k: h.hexdigest() for k, h in hs.items()}
 
 

@@ -21,7 +21,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from ..core import tools
+from ..core import progress, tools
 from ..core.detect import FileKind
 from . import flacblocks, mpegaudio, oggpages, riffchunks
 from .base import CleanError, HandlerResult, Options
@@ -92,10 +92,12 @@ class AudioHandler:
     def clean(self, src: Path, dst: Path, opts: Options, *, kind: FileKind) -> HandlerResult:
         original = src.read_bytes()
         fmt = _format(kind.kind, original)
+        progress.expect(5 * len(original))  # umbauen, zweimal Prüfsumme, zweiter Durchlauf, Kopie ablegen
         try:
             cleaned, removed, notes = _rebuild(fmt, original)
         except _ERRORS as e:
             raise CleanError(_sentence(str(e))) from e
+        progress.advance(len(original))
         dst.write_bytes(cleaned)
         res = HandlerResult(removed=removed, warnings=list(notes))
         self._verify(fmt, original, cleaned, src, dst)
@@ -104,8 +106,12 @@ class AudioHandler:
     @staticmethod
     def _verify(fmt: str, original: bytes, cleaned: bytes, src: Path, dst: Path) -> None:
         try:
-            same = _payload(fmt, original) == _payload(fmt, cleaned)
+            want = _payload(fmt, original)
+            progress.advance(len(original))
+            same = want == _payload(fmt, cleaned)
+            progress.advance(len(original))
             again, left, _ = _rebuild(fmt, cleaned)
+            progress.advance(len(original))
         except _ERRORS as e:
             raise CleanError(f"Bereinigte Kopie ließ sich nicht prüfen ({e}) – abgebrochen.") from e
         if not same:

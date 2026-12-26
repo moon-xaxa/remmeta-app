@@ -223,7 +223,8 @@
     R.say(T.busy);
     render();
     let res;
-    try { res = JSON.parse(await (await api()).transfer_apply({ rows: sel, backup: T.backup })); } catch (e) { res = { error: String(e) }; }
+    const stop = R.trackProgress("uebertragen");
+    try { res = JSON.parse(await (await api()).transfer_apply({ rows: sel, backup: T.backup })); } catch (e) { res = { error: String(e) }; } finally { stop(); }
     T.busy = "";
     T.writing = false;
     // Abbruch mit Ausnahme: bleibende Meldung an der Stelle des Ergebnisses (das Ziel wird direkt verändert)
@@ -557,7 +558,7 @@
           title: t("Quelle und Ziel tauschen"), "aria-label": t("Quelle und Ziel tauschen"), text: "⇄" }),
         zone("target")));
     if (T.error) parts.push(problem(T.error));
-    if (T.busy) parts.push(h("p", { class: "tr-busy", text: T.busy }));
+    if (T.busy) parts.push(h("p", { class: "tr-busy" }, T.busy, T.writing ? R.progressMark("uebertragen") : null));
     if (many()) {
       if (!T.source) parts.push(h("p", { class: "tr-hint", text: t("Jetzt noch die Quelle wählen.") }));
       else if (!B()._state.viele.done) parts.push(manyPresets());

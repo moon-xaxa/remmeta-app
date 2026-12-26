@@ -5,12 +5,14 @@ from __future__ import annotations
 import bisect
 import re
 
+from ...core import progress
 from ..base import Context, FileInput
 from ..model import RISK_INFO, RISK_WARN, AnalyzerResult
 from .fsinfo import human_size
 
 GROUP = "Lesbare Texte"
 MAX_PER_CATEGORY = 40
+COST = 12  # so viel länger als eine Prüfsumme dauert die Suche je Byte (für den Fortschritt)
 
 _PATH_CHARS = rb"[^\x00-\x1f\"<>|*?\\/:]"
 CATEGORIES: list[tuple[str, re.Pattern[bytes], str, str]] = [
@@ -162,14 +164,18 @@ class Strings:
         noise = 0
         regions = _regions(f, ctx.options.limits.max_strings_bytes)
         views: list[_Text] = []
+        # Fortschritt: je Bereich zwei Durchgänge (ASCII, UTF-16), dann jede Kategorie in jedem der beiden Texte
+        step = COST * sum(e - s for s, e in regions) // (2 * len(regions) * (1 + len(CATEGORIES))) if f.is_top else 0
         for start, end in regions:
             chunk = data[start:end]
             views.append(readable_text(chunk, start))
+            progress.advance(step)
             # UTF-16LE-Texte (Windows-Programme, Office-Binärformate) zusätzlich als ASCII prüfen
             wide = _Text()
             for m in _UTF16.finditer(chunk):
                 wide.add(m.group().replace(b"\x00", b""), start + m.start())
             views.append(wide)
+            progress.advance(step)
         user_paths: set[str] = set()
         for view in views:
             chunk = view.joined()
@@ -204,6 +210,7 @@ class Strings:
                             bucket["…"] += 1
                             continue
                         bucket[s] = view.file_offset(m.start())
+                progress.advance(step)
         # „Andere Windows-Pfade“ ohne die schon als Benutzerpfad gemeldeten
         others = hits["Andere Windows-Pfade"]
         for p in list(others):

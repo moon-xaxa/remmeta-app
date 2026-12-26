@@ -38,6 +38,8 @@ import struct
 from collections import Counter
 from dataclasses import dataclass, field
 
+from ..core import progress
+
 
 class Mp4Error(ValueError):
     pass
@@ -467,7 +469,9 @@ class Plan:
                 continue
             off, size = p
             for pos in range(off, off + size, block):
-                fh.write(data[pos:min(pos + block, off + size)])
+                end = min(pos + block, off + size)
+                fh.write(data[pos:end])
+                progress.advance(end - pos)
 
     def unchanged(self, data) -> bool:
         """True, wenn der Bauplan genau ``data`` ergibt (ohne die Datei neu zu schreiben)."""
@@ -644,7 +648,9 @@ def signature(data) -> list[str]:
         for off, size in t.chunks:
             h.update(size.to_bytes(8, "big"))
             for pos in range(off, off + size, _BLOCK):  # blockweise: große Chunks nicht ganz in den Speicher
-                h.update(data[pos:min(pos + _BLOCK, off + size)])
+                end = min(pos + _BLOCK, off + size)
+                h.update(data[pos:end])
+                progress.advance(end - pos)
         if frags is not None:
             frags.hash(t.tid, h)
         out.append(h.hexdigest())

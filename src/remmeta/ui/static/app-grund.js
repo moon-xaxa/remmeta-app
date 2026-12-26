@@ -59,6 +59,43 @@
     if (box.textContent !== msg) box.textContent = msg;
   }
 
+  // ---------- Fortschritt innerhalb einer Datei ----------
+  // Python nennt den Anteil auf Nachfrage (core/progress.py). Er erscheint erst, wenn eine Datei länger dauert und ihr Umfang
+  // bekannt ist. Die Anzeige ändert sich an Ort und Stelle, ohne die Ansicht neu zu zeichnen.
+  const share = {};  // Bereich → Anteil oder null
+  function paintProgress(el) {
+    const p = share[el.getAttribute("data-progress")] ?? null;
+    el.hidden = p === null;
+    if (p === null) return;
+    const [text, bar] = el.children;
+    text.textContent = p.toLocaleString(locale(), { style: "percent" });
+    bar.children[0].style.width = `${Math.round(p * 100)}%`;
+  }
+  function progressMark(area) {
+    const el = h("span", { class: "fs", "data-progress": area }, h("span", { class: "fs-zahl" }),
+      h("span", { class: "cl-bar fs-bar", "aria-hidden": "true" }, h("span")));
+    paintProgress(el);
+    return el;
+  }
+  // Nachfragen, bis die zurückgegebene Funktion aufgerufen wird
+  function trackProgress(area) {
+    let on = true, said = Date.now();
+    const show = (p) => {
+      share[area] = p;
+      document.querySelectorAll(`[data-progress="${area}"]`).forEach(paintProgress);
+    };
+    const ask = async () => {
+      let p = null;
+      try { p = await (await api()).progress(area); } catch (_) { return; }
+      if (!on) return;
+      show(p);
+      if (p !== null && Date.now() - said > 15000) { say(p.toLocaleString(locale(), { style: "percent" })); said = Date.now(); }
+      setTimeout(ask, 400);
+    };
+    setTimeout(() => { if (on) ask(); }, 800);
+    return () => { on = false; show(null); };
+  }
+
   // ---------- Neu zeichnen, ohne die Stelle zu verlieren ----------
   // Die Ansichten werden bei jeder Änderung neu aufgebaut. Der Fokus geht danach wieder auf dasselbe Bedienelement
   // (data-fk, id oder Art und Text), sonst auf den Anfang der Ansicht ([data-entry]); ist das Element nur

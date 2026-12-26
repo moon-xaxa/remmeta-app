@@ -21,7 +21,7 @@ import shutil
 import struct
 from pathlib import Path
 
-from ..core import filetimes
+from ..core import filetimes, progress
 from ..handlers import audio, flacblocks, mkvelements, mpegaudio, oggpages, riffchunks
 from ..handlers.mp4 import _mapped
 
@@ -358,6 +358,7 @@ def write_file(path: Path, kind: str, fields: dict[str, object]) -> None:
             new = update(path.read_bytes(), kind, fields)
             with open(tmp, "xb") as fh:
                 fh.write(new)
+            progress.advance(len(new))
         if os.name != "nt":
             shutil.copymode(path, tmp)
         filetimes.set_times(tmp, created=times.created if filetimes.can_set_created() else None,

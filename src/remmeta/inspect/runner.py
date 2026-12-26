@@ -8,6 +8,7 @@ import re
 import tempfile
 from pathlib import Path
 
+from ..core import progress
 from ..core.detect import detect
 from ..core.exiftool import ExifTool, ExifToolError, shared
 from ..core.tools import ToolNotFoundError
@@ -51,7 +52,7 @@ from .universal.filename import Filename
 from .universal.fsinfo import FsInfo
 from .universal.hashes import Hashes
 from .universal.signatures import Signatures
-from .universal.strings import Strings
+from .universal.strings import COST, Strings
 from .universal.structure import Structure
 
 # Reihenfolge wichtig: Spezial-Analysen nutzen die Ergebnisse der Engines (FileInput.exif/probe)
@@ -193,6 +194,8 @@ def _inspect(path: Path, display: str, depth: int, ctx: Context, *, origin: str,
                     origin=origin, offset=offset, depth=depth)
     lim = ctx.options.limits
     children: list[EmbeddedItem] = []
+    if f.is_top:  # was bei großen Dateien dauert: Prüfsummen, Signatursuche, Textsuche
+        progress.expect(f.size + min(f.size, lim.max_scan_bytes) + COST * min(f.size, lim.max_strings_bytes))
     try:
         for a in ANALYZERS:
             try:

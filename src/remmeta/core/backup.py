@@ -20,7 +20,7 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-from . import filetimes
+from . import filetimes, progress
 from .fsclean import _numbered, _place, same_content
 
 MARK = "_remmeta-backup"
@@ -58,7 +58,8 @@ def create(src: Path) -> Path:
             raise BackupError("auf dem Datenträger ist nicht genug Platz")
         # bis zum Schluss nur für den Besitzer lesbar
         os.close(os.open(hidden, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-        _copy(src, hidden)
+        with progress.watching(hidden, st.st_size) if sys.platform != "win32" else contextlib.nullcontext():
+            _copy(src, hidden)
         if hidden.stat().st_size != st.st_size:
             raise BackupError("die Kopie ist unvollständig")
         filetimes.set_times(hidden, created=times.created if filetimes.can_set_created() else None,
@@ -96,7 +97,7 @@ def discard_if_unused(backup: Path, src: Path) -> bool:
 
 def _copy(src: Path, dst: Path) -> None:
     if sys.platform == "win32":
-        shutil.copy2(src, dst)  # CopyFile2: mit Datenströmen und Attributen
+        _copy_windows(src, dst)
         _copy_acl(src, dst)
     elif sys.platform == "darwin":
         libc = ctypes.CDLL(None, use_errno=True)
@@ -111,6 +112,29 @@ def _copy(src: Path, dst: Path) -> None:
         except PermissionError:  # Dateisystem ohne Zugriffsrechte (z. B. exFAT): dort sind sie ohnehin gleich
             if (src.stat().st_mode ^ dst.stat().st_mode) & 0o777:
                 raise
+
+
+def _copy_windows(src: Path, dst: Path) -> None:
+    """``CopyFileExW``: wie ``shutil.copy2`` mit Datenströmen und Attributen, meldet aber den Fortschritt (Windows legt die Kopie
+    gleich in voller Größe an, an ihrer Größe lässt er sich nicht ablesen)."""
+    from ctypes import wintypes
+
+    large = ctypes.c_longlong
+    routine = ctypes.WINFUNCTYPE(wintypes.DWORD, large, large, large, large, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+                                 wintypes.HANDLE, ctypes.c_void_p)
+    seen = 0
+
+    def report(_total, copied, *_rest) -> int:
+        nonlocal seen
+        progress.advance(copied - seen)
+        seen = copied
+        return 0  # PROGRESS_CONTINUE
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CopyFileExW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, routine, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD]
+    k32.CopyFileExW.restype = wintypes.BOOL
+    if not k32.CopyFileExW(os.fspath(src), os.fspath(dst), routine(report), None, None, 0x8):  # COPY_FILE_ALLOW_DECRYPTED_DESTINATION
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 def _copy_acl(src: Path, dst: Path) -> None:

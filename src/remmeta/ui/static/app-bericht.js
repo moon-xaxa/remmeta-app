@@ -12,7 +12,7 @@
     const wrap = h("div", { class: "view" });
     if (f.status === "wait" || f.status === "busy" || f.status === "idle") {
       wrap.append(h("h1", { class: "title", text: f.name, tabindex: "-1", "data-entry": "" }), h("p", { class: "path", text: f.path }),
-        f.status === "busy" ? h("p", { class: "loading", text: t("Wird untersucht …") })
+        f.status === "busy" ? h("p", { class: "loading" }, t("Wird untersucht …"), progressMark("anzeigen"))
           : h("p", { class: "nothing", text: t("Wartet auf Untersuchung …") }));
       redraw(view, wrap);
       return;

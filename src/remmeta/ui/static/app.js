@@ -259,7 +259,7 @@
   translatePage();
 
   window.remmeta = { addPaths, addFiles, compareFiles, toast, drop, setMode, h, api, fmtSize, copyText, explainError, t, fmtNum, locale, changeSetting, wantsBackup, _state: state,
-                     noteAction, openImage, openPath, saveAs, fileIcon, redraw, frame, say,
+                     noteAction, openImage, openPath, saveAs, fileIcon, redraw, frame, say, trackProgress, progressMark,
                      mode: () => mode };
 
   const area = window.__REMMETA_AREA__;

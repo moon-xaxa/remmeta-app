@@ -18,9 +18,13 @@ import mmap
 from contextlib import contextmanager
 from pathlib import Path
 
+from ..core import progress
 from ..core.detect import FileKind
 from . import mp4boxes
 from .base import CleanError, HandlerResult, Options
+
+# Etwa gleich lange Durchgänge: schreiben, Original und Kopie prüfen, Kopie ans Ziel legen (``fsclean``)
+PASSES = 4
 
 
 @contextmanager
@@ -47,6 +51,7 @@ class Mp4Handler:
         with _mapped(src) as data:
             try:
                 p = mp4boxes.plan(data)
+                progress.expect(PASSES * p.size())
                 with open(dst, "wb") as out:
                     p.write(data, out)
             except mp4boxes.Mp4Error as e:

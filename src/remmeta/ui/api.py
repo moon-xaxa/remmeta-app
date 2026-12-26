@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import __version__, i18n
-from ..core import settings, shellmenu
+from ..core import progress, settings, shellmenu
 from ..core.backup import without_backups
 from ..core.reveal import reveal
 from ..i18n import tr, tr_batch, tr_clean, tr_plan, tr_report, tr_row
@@ -138,6 +138,10 @@ class Api:
                 return {"on": shellmenu.enabled(), "error": str(e.strerror or e)}
             return {"on": shellmenu.enabled()}
 
+    def progress(self, area: str) -> float | None:
+        """Wie weit der laufende Vorgang in der aktuellen Datei ist (0 bis 0,99); ``None``: nicht bekannt."""
+        return progress.fraction(area)
+
     def clean_reveal(self, output: str) -> bool:
         """Eine in diesem Durchlauf angelegte Kopie im Dateimanager zeigen (kein beliebiger Pfad)."""
         return any(r.output == output for r in self._creports if r.output) and reveal(output)
@@ -188,7 +192,7 @@ class Api:
     def inspect(self, path: str) -> str:
         """Analysiert eine Datei. Rückgabe als JSON-Text (Werte, die kein JSON sind, werden zu Text)."""
         try:
-            with self._lock:
+            with self._lock, progress.track("anzeigen"):
                 report = inspect_path(path, self._options)
                 self._counter += 1
                 rid = str(self._counter)
@@ -360,7 +364,7 @@ class Api:
             for a in r.actions:
                 a.selected = r.selected and a.target not in off
         try:
-            with self._lock:
+            with self._lock, progress.track("uebertragen"):
                 res = apply_plan(plan, backup=_wants_backup(selection))
         except Exception as e:
             return json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False)
@@ -428,7 +432,7 @@ class Api:
             j, errors = job(mode, (params or {}) | {"backup": _wants_backup(params)})
             if j is None:
                 return json.dumps({"error": tr(next(iter(errors.values()), "Nichts ausgewählt."))}, ensure_ascii=False)
-            with self._lock:
+            with self._lock, progress.track("uebertragen"):
                 row = result_dict(*self._batch.run(path, j))
             if row.get("backup"):
                 self._backups.add(row["backup"])
@@ -481,7 +485,7 @@ class Api:
         opts = CleanOptions(out_dir=Path(o["out"]) if o.get("out") else None, rename=bool(o.get("rename")),
                             fixed_time=bool(o.get("fixed_time")), handler=Options(paranoid=bool(o.get("paranoid"))))
         try:
-            with self._lock:
+            with self._lock, progress.track("bereinigen"):
                 rep = clean_file(Path(path), opts, rel_dir=Path(rel or ""), index=max(1, int(index)),
                                  written={Path(r.output) for r in self._creports if r.output and r.status != SKIPPED})
         except Exception as e:  # unerwartet: als Fehler dieser Datei zeigen, die übrigen laufen weiter

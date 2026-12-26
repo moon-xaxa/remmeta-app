@@ -8,8 +8,8 @@ Beispieldaten aus ``scripts/vorschau/ui_preview_data.json`` liefert (erfunden, s
     python scripts/vorschau/ui_preview.py --html AUSGABE.html  # nur die Seite schreiben (z. B. für impeccable detect)
 
 Zustand über ``?z=…``: aendern, google, viele-ziele, leer, liste (Standard), viele, ohne, archiv, unbekannt, fehler, laden, hex,
-uebertragen-leer, uebertragen-laden, uebertragen, uebertragen-ergebnis, uebertragen-fehler,
-bereinigen-leer, bereinigen, bereinigen-ergebnis, bereinigen-vergleich. Dazu ``&sprache=en`` und ``&thema=dark``
+uebertragen-leer, uebertragen-laden, uebertragen, uebertragen-ergebnis, uebertragen-fehler, uebertragen-schreibt,
+bereinigen-leer, bereinigen, bereinigen-laeuft, bereinigen-ergebnis, bereinigen-vergleich. Dazu ``&sprache=en`` und ``&thema=dark``
 (oder ``light``) und ``&sicherung=off``; alles lässt sich auch in den Einstellungen der Seite umschalten (hier nichts gespeichert; die
 erfundenen Berichte von „Bereinigen“ bleiben deutsch).
 
@@ -46,9 +46,9 @@ DATA = Path(__file__).with_name("ui_preview_data.json")
 from remmeta.ui.window import build_html
 
 ZUSTAENDE = ["leer", "liste", "viele", "ohne", "archiv", "unbekannt", "fehler", "laden", "hex",
-             "uebertragen-leer", "uebertragen-laden", "uebertragen", "uebertragen-ergebnis", "uebertragen-fehler",
+             "uebertragen-leer", "uebertragen-laden", "uebertragen", "uebertragen-ergebnis", "uebertragen-fehler", "uebertragen-schreibt",
              "aendern", "google", "viele-ziele", "bereinigen-leer", "bereinigen", "bereinigen-ergebnis",
-             "bereinigen-vergleich"]
+             "bereinigen-vergleich", "bereinigen-laeuft"]
 
 # Attrappe für window.pywebview.api; Methoden und Rückgaben wie in src/remmeta/ui/api.py
 MOCK = r"""
@@ -107,7 +107,8 @@ MOCK = r"""
   window.pywebview = { api: {
     clean_list: async () => ({ files: clone(CL).map((f) => Object.assign(f, S.lang === "en" ? {
       label: f.label.replace("-Bild", " image").replace("-Dokument", " document") } : {})), skipped: 0 }),
-    clean_one: async (p) => { await sleep(120); return JSON.stringify(clone(CR[p])); },
+    progress: async () => 0.42,
+    clean_one: async (p) => { if (z === "bereinigen-laeuft") return never(); await sleep(120); return JSON.stringify(clone(CR[p])); },
     clean_reset: async () => null,
     clean_pick_out: async () => "D:\\Bereinigt",
     clean_previews: async (src) => {
@@ -166,6 +167,7 @@ MOCK = r"""
     shell_menu: async (on) => ({ on }),
     transfer_fs_mode: async (key, mode) => Object.assign(clone(T.plan.rows.find((r) => r.key === key)), { fs_mode: mode }),
     transfer_apply: async (sel) => {
+      if (z === "uebertragen-schreibt") return never();
       await sleep(400);
       if (z === "uebertragen-fehler")
         return JSON.stringify({ error: "PermissionError: [Errno 13] Permission denied: 'C:\\Users\\Beispiel\\Videos\\IMG_4711 klein.mp4'" });
@@ -215,7 +217,7 @@ MOCK = r"""
       const [s, t] = Object.keys(T.info);
       await window.remmetaTransfer.setFile("source", s);
       const done = window.remmetaTransfer.setFile("target", t);
-      if (z === "uebertragen-ergebnis" || z === "uebertragen-fehler") { await done; document.querySelector(".tr-foot .btn-strong").click(); }
+      if (["uebertragen-ergebnis", "uebertragen-fehler", "uebertragen-schreibt"].includes(z)) { await done; document.querySelector(".tr-foot .btn-strong").click(); }
       return;
     }
     if (!pick) return;
